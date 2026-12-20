@@ -69,6 +69,8 @@ html:not(.sewn, .plain) :is(main, header) { visibility: hidden; }
 /* A sheet never outgrows the window: a long one scrolls inside */
 .sewn .page { max-height: calc(100svh - 8.5rem); overflow-y: auto; }
 .sewn .note.on { opacity: 1; visibility: visible; transform: perspective(60rem); transition-delay: 0.1s; }
+/* The sheet drifts up a little as it is scrolled past */
+.sewn .note > * { transform: translateY(calc(var(--read, 0) * -0.9rem)) rotate(calc(var(--read, 0) * 0.35deg)); }
 .sewn :is(#graviton, #iicpc, #deans, #cpi) { right: auto; left: var(--edge); }
 .sewn :is(#shaw, #graviton, #iicpc, #deans, #cpi) { width: min(22rem, 32vw); }
 .sewn #hem { top: auto; bottom: 7vh; right: auto; left: var(--edge); width: 20rem; }
@@ -85,7 +87,9 @@ html:not(.sewn, .plain) :is(main, header) { visibility: hidden; }
   :root { font-size: 1rem; }
   header { justify-content: center; }
   nav { gap: 1rem; font-size: 0.95rem; }
-  .sewn .note { inset: auto 1rem max(1.2rem, env(safe-area-inset-bottom)) !important; width: auto !important; font-size: 1.15rem; line-height: 1.35; }
+  .sewn .note { inset: auto 1rem calc(9svh + env(safe-area-inset-bottom)) !important; width: auto !important; font-size: 1.15rem; line-height: 1.35; }
+  /* The short sheets sit closer to the work */
+  .sewn :is(#hem, #shaw, #graviton, #iicpc, #deans, #cpi) { bottom: calc(17svh + env(safe-area-inset-bottom)) !important; }
   .page { padding: 2.2rem 1.6rem 1.3rem; }
   .sewn .page { max-height: 52svh; overflow-y: auto; }
   .sewn .note p:first-of-type { font-size: 1.2rem !important; }
@@ -95,9 +99,9 @@ html:not(.sewn, .plain) :is(main, header) { visibility: hidden; }
 /* Small windows: smaller writing, so the sheet still shows whole */
 @media (max-height: 560px) and (min-width: 800px) { :root { font-size: 0.82rem; } }
 @media (max-height: 740px) and (max-width: 799px) {
-  .sewn .note { font-size: 1.02rem; line-height: 1.28; }
+  .sewn .note { font-size: 1.02rem; line-height: 1.28; bottom: calc(5svh + env(safe-area-inset-bottom)) !important; }
   .sewn .note p:first-of-type { font-size: 1.04rem !important; line-height: 1.28; }
-  .sewn .page { padding: 1.7rem 1.4rem 1rem; max-height: 58svh; }
+  .sewn .page { padding: 2.1rem 1.4rem 1rem; max-height: 58svh; }
   .sewn .page > * + * { margin-top: 0.4rem; }
   h2 { font-size: 1.4rem; }
 }

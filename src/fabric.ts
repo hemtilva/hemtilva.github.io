@@ -3,6 +3,9 @@
 import * as THREE from 'three';
 import type {Seg} from './stitch';
 
+/** Pixels per world unit, on screen and in the shadow map: thread too thin to show its roundness is drawn simpler */
+export const scale = {screen: 1e3, shadow: 1e3};
+
 export const shared = {
   uTime: {value: 0},
   /** Pointer pressing into the cloth: x, y, depth */
@@ -190,6 +193,7 @@ export function cloth(o: {
   );
   const mesh = new THREE.Mesh(g, mat);
   mesh.receiveShadow = true;
+  if (cut) mesh.renderOrder = -1;
   return mesh;
 }
 
@@ -254,19 +258,18 @@ vec3 tN = tS*position.y + tU*position.z;
 float tr = iP.x*step(1e-4, grow);`;
 
 /** One spun strand: an open tube, wide enough to hide its own underside. */
-function strand(long: number, round: number) {
-  const pos: number[] = [];
-  const idx: number[] = [];
+function strand(long: number, round: number, pos: number[] = [], idx: number[] = []) {
+  const base = pos.length / 3;
   for (let i = 0; i <= long; i++)
     for (let j = 0; j <= round; j++) {
       const a = -0.5 + (j / round) * (Math.PI + 1);
       pos.push(i / long, Math.cos(a), Math.sin(a));
       if (i < long && j < round) {
-        const k = i * (round + 1) + j;
+        const k = base + i * (round + 1) + j;
         idx.push(k, k + round + 1, k + 1, k + 1, k + round + 1, k + round + 2);
       }
     }
-  return {pos: new THREE.Float32BufferAttribute(pos, 3), idx};
+  return {pos, idx};
 }
 
 export interface Threads {
@@ -277,9 +280,12 @@ export interface Threads {
 
 export function threads(list: Stitch[], o: {metal?: number; soft?: number; detail?: [number, number]} = {}): Threads {
   const g = new THREE.InstancedBufferGeometry();
-  const st = strand(...(o.detail ?? [7, 5]));
-  g.setAttribute('position', st.pos);
-  g.setIndex(st.idx);
+  // Two strands in one buffer: the full one, and a simple one for far away
+  const {pos, idx} = strand(...(o.detail ?? [7, 5]));
+  const full = idx.length;
+  strand(3, 4, pos, idx);
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setIndex(idx);
   const n = list.length;
   const seg = new Float32Array(n * 4);
   const par = new Float32Array(n * 4);
@@ -347,6 +353,12 @@ export function threads(list: Stitch[], o: {metal?: number; soft?: number; detai
   );
   const mesh = new THREE.Mesh(g, mat);
   mesh.castShadow = mesh.receiveShadow = true;
+  // What is on top is drawn first, so nothing hidden is shaded
+  mesh.renderOrder = -2;
+  const thick = list.reduce((m, t) => Math.max(m, t.r), 0);
+  const pick = (px: number) => (thick * px < 1 ? g.setDrawRange(full, idx.length - full) : g.setDrawRange(0, full));
+  mesh.onBeforeRender = () => pick(scale.screen);
+  mesh.onBeforeShadow = () => pick(scale.shadow);
   mesh.customDepthMaterial = splice(
     new THREE.MeshDepthMaterial({side: THREE.DoubleSide}),
     'threadDepth',

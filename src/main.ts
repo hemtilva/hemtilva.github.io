@@ -105,6 +105,8 @@ async function start() {
     root.dataset.stop = id;
   });
 
+  stage.onRead((id, u) => notes.get(id)!.style.setProperty('--read', u.toFixed(3)));
+
   nav.addEventListener('click', (e) => {
     const a = (e.target as Element).closest('a');
     if (!a) return;

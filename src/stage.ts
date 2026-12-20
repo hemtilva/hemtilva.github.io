@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
 import type {StopId} from './content';
-import {fold, initFabric, shared} from './fabric';
+import {fold, initFabric, scale, shared} from './fabric';
 import {makeLens} from './lens';
 import {HAND, SPOT, makeQuilt, type SpotId, type Work} from './quilt';
 import {pchip} from './stitch';
@@ -63,7 +63,7 @@ const reading = (id: Place, n: number): [number, number] => {
 };
 
 // Scrolling slows down over each paper: these are the extra screens it takes to pass one
-const LINGER = 1.6;
+const LINGER = 1.1;
 const LINGER_FIRST = 0.6;
 const scrolled = [0, 0.008 * STORY + LINGER_FIRST];
 const told = [0, 0.008];
@@ -99,12 +99,16 @@ export interface Stage {
   to(p: number, snap?: boolean): void;
   /** Called with the stop in view, or null while travelling */
   onStop(fn: (id: StopId | null) => void): void;
+  /** Called as a paper is scrolled past, with how far through it we are: about -1 to 1 */
+  onRead(fn: (id: StopId, u: number) => void): void;
 }
 
 export async function createStage(canvas: HTMLCanvasElement, calm: boolean): Promise<Stage> {
   await document.fonts.load(`60px ${HAND}`, 'Hem');
 
   const renderer = new THREE.WebGLRenderer({canvas, powerPreference: 'high-performance'});
+  // Asking the driver for shader errors makes it stop and wait
+  renderer.debug.checkShaderErrors = import.meta.env.DEV;
   renderer.toneMapping = THREE.NeutralToneMapping;
   renderer.toneMappingExposure = 1.02;
   renderer.shadowMap.enabled = true;
@@ -131,6 +135,7 @@ export async function createStage(canvas: HTMLCanvasElement, calm: boolean): Pro
   const table = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), new THREE.MeshStandardMaterial({color: '#d9c6a4', roughness: 1}));
   table.position.z = -1;
   table.receiveShadow = true;
+  table.renderOrder = 1;
   scene.add(table);
 
   const t0 = performance.now();
@@ -139,7 +144,7 @@ export async function createStage(canvas: HTMLCanvasElement, calm: boolean): Pro
 
   /* ---------------------------- timeline ---------------------------- */
   const acts: Act[] = [];
-  const spans: {id: StopId; from: number; to: number}[] = [];
+  const spans: {id: StopId; from: number; to: number; read: [number, number]}[] = [];
   const keys: {t: number; s: Shot}[] = [{t: 0, s: OPENING}, {t: 0.008, s: OPENING}];
   ORDER.forEach((id, n) => {
     const before = REST[n ? ORDER[n - 1] : 'hem'];
@@ -149,7 +154,7 @@ export async function createStage(canvas: HTMLCanvasElement, calm: boolean): Pro
     const b = before + span * (last ? 0.36 : 0.5);
     const c = last ? before + span * 0.66 : REST[id] - span * 0.1;
     acts.push({from: a, to: b, work: paths[id]}, {from: b, to: c, work: works[id]});
-    spans.push(last ? {id, from: 0.98, to: 2} : {id, from: REST[id] - span * 0.24, to: REST[id] + span * 0.14});
+    spans.push(last ? {id, from: 0.98, to: 2, read: [0.98, 1]} : {id, from: REST[id] - span * 0.24, to: REST[id] + span * 0.14, read: reading(id, n)});
     // Chase the thread, close and low
     const lean = n % 2 ? -1 : 1;
     for (const [u, w] of [[0.28, 7.5], [0.62, 6.5]]) {
@@ -176,9 +181,9 @@ export async function createStage(canvas: HTMLCanvasElement, calm: boolean): Pro
           t: lerp(b, c, 0.22),
           s: {...v, w: v.w * 0.62, h: v.h * 0.62, yaw: v.yaw - 0.2 * lean, pitch: 0.62, roll: v.roll + 0.1 * lean, side: v.side * 0.55},
         },
-        // A slow drift while the paper is read
-        {t: r0, s: {...v, w: v.w * 1.1, h: v.h * 1.1, yaw: v.yaw - 0.05 * lean}},
-        {t: r1, s: {...v, w: v.w * 1.04, h: v.h * 1.04, yaw: v.yaw + 0.05 * lean}},
+        // A slow drift while the paper is read, so scrolling always moves something
+        {t: r0, s: {...v, w: v.w * 1.14, h: v.h * 1.14, yaw: v.yaw - 0.1 * lean, roll: v.roll - 0.015 * lean}},
+        {t: r1, s: {...v, w: v.w * 1.02, h: v.h * 1.02, yaw: v.yaw + 0.1 * lean, roll: v.roll + 0.015 * lean}},
       );
     }
   });
@@ -188,13 +193,19 @@ export async function createStage(canvas: HTMLCanvasElement, calm: boolean): Pro
   const CH = ['x', 'y', 'd', 'yaw', 'pitch', 'roll', 'ox', 'oy'] as const;
   let sample: (t: number) => Record<(typeof CH)[number], number>;
 
-  let ratio = Math.min(devicePixelRatio, 1.75);
+  // Pixels drawn per screen pixel: moving may ease down on slow machines, still stays sharp
+  const ratios = {moving: Math.min(devicePixelRatio, 1.75), still: Math.min(devicePixelRatio, 2)};
+  let pace: keyof typeof ratios = 'moving';
+  function sharpen() {
+    const ratio = ratios[pace];
+    renderer.setPixelRatio(ratio);
+    renderer.setSize(innerWidth, innerHeight, false);
+    lens.size(innerWidth * ratio, innerHeight * ratio);
+  }
   function resize() {
     const W = innerWidth;
     const H = innerHeight;
-    renderer.setPixelRatio(ratio);
-    renderer.setSize(W, H, false);
-    lens.size(W * ratio, H * ratio);
+    sharpen();
     camera.aspect = W / H;
     camera.updateProjectionMatrix();
     const narrow = W < 800;
@@ -242,6 +253,10 @@ export async function createStage(canvas: HTMLCanvasElement, calm: boolean): Pro
   let intro = calm ? 1 : 0;
   let stopFn: (id: StopId | null) => void = () => {};
   let stop: StopId | null | undefined;
+  let readFn: (id: StopId, u: number) => void = () => {};
+  let readTo = 9;
+  let ms = 0;
+  let count = 0;
 
   function frame(dt: number) {
     const fresh = now < 0;
@@ -249,6 +264,15 @@ export async function createStage(canvas: HTMLCanvasElement, calm: boolean): Pro
     if (Math.abs(now - goal) < 1e-5) now = goal;
     if (!calm) shared.uTime.value += dt;
     intro = now > 0.012 ? 1 : Math.min(1, intro + dt / 4.2);
+    // Small steps, as when reading, do not count as moving
+    const gap = Math.abs(now - goal);
+    const want = intro === 1 && gap < (pace === 'still' ? 6e-3 : 3e-4) ? 'still' : 'moving';
+    if (want !== pace) {
+      const same = ratios[want] === ratios[pace];
+      pace = want;
+      count = ms = 0;
+      if (!same) sharpen();
+    }
     lens.uniforms.uFade.value = calm ? 1 : smoothstep(intro, 0, 0.12);
 
     /* stitches */
@@ -320,32 +344,38 @@ export async function createStage(canvas: HTMLCanvasElement, calm: boolean): Pro
       sun.shadow.bias = -0.0004;
     }
 
+    scale.screen = (innerHeight * ratios[pace]) / (2 * d * Math.tan(degToRad(camera.fov / 2)));
+    scale.shadow = 1024 / reach;
     // Shadows keep up at half rate, at half the price
     renderer.shadowMap.needsUpdate = beat++ % 2 === 0;
     lens.render(scene);
     if (import.meta.env.DEV) drawn = lens.drawn;
 
-    const here = now < 0.012 ? 'hem' : (spans.find((s) => now > s.from && now < s.to)?.id ?? null);
+    const span = spans.find((s) => now > s.from && now < s.to);
+    const here = now < 0.012 ? 'hem' : (span?.id ?? null);
     if (here !== stop) stopFn((stop = here));
+    const [r0, r1] = span?.read ?? [0, 0.01];
+    if (here && !calm && now !== readTo) readFn(here, clamp((2 * (now - r0)) / (r1 - r0) - 1, -1.5, 1.5));
+    readTo = now;
   }
 
   /* -------------- loop, with the resolution eased down on slow machines -------------- */
   // Let the driver build its shaders without freezing the page
-  await renderer.compileAsync(scene, camera);
+  await lens.compile(scene);
   let last = performance.now();
-  let ms = 0;
   let drawn = {};
-  let count = 0;
   renderer.setAnimationLoop((t) => {
     const raw = t - last;
     last = t;
     frame(clamp(raw / 1000, 0, 0.05));
     if (raw > 200 || ++count < 30) return;
     ms = lerp(ms || raw, raw, 0.04);
-    if (ms > 26 && ratio > 0.8 && count > 90) {
-      ratio = Math.max(0.8, ratio * 0.8);
+    // At rest a low frame rate hardly shows, but a soft picture does
+    const [limit, floor] = pace === 'still' ? [100, 1] : [26, 0.8];
+    if (ms > limit && ratios[pace] > floor && count > (pace === 'still' ? 40 : 90)) {
+      ratios[pace] = Math.max(floor, ratios[pace] * 0.8);
       count = ms = 0;
-      resize();
+      sharpen();
     }
   });
   if (import.meta.env.DEV) {
@@ -357,6 +387,10 @@ export async function createStage(canvas: HTMLCanvasElement, calm: boolean): Pro
     Object.assign(window, {
       stage: {
         renderer,
+        scene,
+        ratios,
+        sharpen,
+        lens,
         /** Milliseconds the GPU really needs for one frame */
         cost: (n = 20) => {
           const gl = renderer.getContext();
@@ -372,7 +406,7 @@ export async function createStage(canvas: HTMLCanvasElement, calm: boolean): Pro
           goal = now = story(p);
           intro = 1;
         },
-        speed: () => ({gpu: gpuName(), born, sewn, ms, ratio, ...drawn}),
+        speed: () => ({gpu: gpuName(), born, sewn, ms, pace, ...ratios, ...drawn}),
       },
     });
   }
@@ -383,5 +417,6 @@ export async function createStage(canvas: HTMLCanvasElement, calm: boolean): Pro
       if (snap) now = -1;
     },
     onStop: (fn) => void (stopFn = fn),
+    onRead: (fn) => void (readFn = fn),
   };
 }
