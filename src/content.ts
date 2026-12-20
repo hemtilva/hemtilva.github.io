@@ -31,7 +31,7 @@ export const STOPS: Stop[] = [
   {
     id: 'graviton',
     title: 'Graviton Research Capital',
-    text: 'I’ll be a software engineering intern here for six months over the winter.',
+    text: 'I’ll be a software engineering intern here for six months in winter 2027.',
   },
   {
     id: 'iicpc',
