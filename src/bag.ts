@@ -403,14 +403,15 @@ function keychain(steel: THREE.Material): THREE.Group {
   };
   const brass = new THREE.MeshStandardMaterial({color: '#d9a441', roughness: 0.28, metalness: 0.95});
   put(new THREE.CapsuleGeometry(0.36, 0.5, 4, 12), steel).scale.z = 0.6;
-  put(new THREE.TorusGeometry(0.95, 0.13, 10, 32), brass, 0, -1.2, 0.35);
+  put(new THREE.TorusGeometry(0.95, 0.13, 10, 32), brass, 0, -1.2, 1.02).rotation.x = -0.6;
   const link = new THREE.TorusGeometry(0.34, 0.1, 8, 18);
   link.scale(0.75, 1.15, 1);
-  for (let i = 0; i < 4; i++) put(link, brass, 0, -2.35 - i * 0.58, 0.6 + i * 0.12).rotation.y = i % 2 ? Math.PI / 2 - 0.35 : 0.35;
-  put(new THREE.TorusGeometry(0.2, 0.07, 8, 18), brass, 0, -4.6, 1.1);
+  for (let i = 0; i < 4; i++) put(link, brass, 0, -2.35 - i * 0.58, 1.4 + i * 0.25).rotation.y = i % 2 ? Math.PI / 2 - 0.35 : 0.35;
+  put(new THREE.TorusGeometry(0.2, 0.07, 8, 18), brass, 0, -4.6, 2.3);
   const car = racer(steel);
-  car.position.set(0, -4.75, 1.2);
-  car.rotation.set(0, 0.22, 0.05);
+  // Clear of the bag, and turned to lie along its side, which falls away here
+  car.position.set(0, -4.75, 2.4);
+  car.rotation.set(0, 0.5, 0.05);
   g.add(car);
   return g;
 }

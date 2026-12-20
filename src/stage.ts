@@ -9,7 +9,7 @@ import {HAND, SPOT, makeQuilt, type SpotId, type Work} from './quilt';
 import {makeRoom} from './room';
 import {pchip} from './stitch';
 
-const {lerp, clamp, smoothstep, degToRad} = THREE.MathUtils;
+const {lerp, clamp, smoothstep, smootherstep, degToRad} = THREE.MathUtils;
 
 /** A camera setup: what to fit in view, and the angle to see it from. */
 interface Shot {
@@ -305,8 +305,25 @@ export async function createStage(canvas: HTMLCanvasElement, calm: boolean): Pro
   canvas.addEventListener('webglcontextrestored', wake);
 
   /* ------------------------------ moving parts ------------------------------ */
-  // Where the newest stitch is
-  const tip = new THREE.Vector3(...works.name.last, 0);
+  // While the name is written the camera drifts along with it. Every letter goes up, down and back again, so it follows
+  // the pen's path averaged over a second or so: one slow sweep
+  const written = (u: number) => smoothstep(u, 0.03, 0.97);
+  const pen = Array.from({length: 97}, (_, i) => works.name.at(written(i / 96)));
+  const sweep = (['x', 'y'] as const).map((c) =>
+    pchip(
+      Array.from({length: 13}, (_, i) => i / 12),
+      Array.from({length: 13}, (_, i) => {
+        let sum = 0;
+        let all = 0;
+        pen.forEach((p, j) => {
+          const w = Math.exp(-(((j / 96 - i / 12) / 0.16) ** 2) / 2);
+          sum += p[c] * w;
+          all += w;
+        });
+        return sum / all;
+      }),
+    ),
+  );
   const look = new THREE.Vector3();
   let beat = 0;
   let shadowsEvery = 2;
@@ -326,6 +343,7 @@ export async function createStage(canvas: HTMLCanvasElement, calm: boolean): Pro
   let flight: {view: ReturnType<typeof sample>; from: number; end: number; u: number; secs: number} | null = null;
   let view = sample!(0);
   let intro = calm ? 1 : 0;
+  let haste = 0;
   let stopFn: (id: StopId | null) => void = () => {};
   let stop: StopId | null | undefined;
   let readFn: (id: StopId, u: number) => void = () => {};
@@ -371,7 +389,8 @@ export async function createStage(canvas: HTMLCanvasElement, calm: boolean): Pro
     if (!calm) swing((shared.uTime.value += dt * smoothstep(pulse, 0, 1)));
     // Scrolling on early hurries the writing along rather than cutting it off
     if (fresh && now > 0.012) intro = 1;
-    intro = Math.min(1, intro + dt / (now > 0.012 ? 0.8 : 4.8));
+    haste = lerp(haste, now > 0.012 ? 1 : 0, 1 - Math.exp(-dt * 5));
+    intro = Math.min(1, intro + dt * lerp(1 / 4.8, 1, haste));
     // Small steps, as when reading, do not count as moving
     const gap = Math.abs(now - goal);
     const want = intro === 1 && !flight && gap < (pace === 'still' ? 6e-3 : 3e-4) ? 'still' : 'moving';
@@ -387,10 +406,7 @@ export async function createStage(canvas: HTMLCanvasElement, calm: boolean): Pro
     lens.uniforms.uFade.value = calm ? 1 : smoothstep(intro, 0, 0.12);
 
     /* stitches */
-    const written = calm ? 1 : smoothstep(intro, 0.03, 0.97);
-    works.name.stitches.prog.value = written;
-    let sewing = works.name;
-    let done = written;
+    works.name.stitches.prog.value = calm ? 1 : written(intro);
     for (const a of acts) {
       const len = a.to - a.from;
       const p = clamp((now - a.from) / len, 0, 1);
@@ -407,18 +423,9 @@ export async function createStage(canvas: HTMLCanvasElement, calm: boolean): Pro
         a.work.group.updateMatrixWorld();
         (shadow.material as THREE.MeshBasicMaterial).opacity = 0.75 * e ** 4;
       } else if (!a.work.patch) a.work.group.visible = p > 0;
-      if (p > 0) {
-        sewing = a.work;
-        done = p;
-      }
     }
 
-    const n = sewing.at(done);
-    const k = fresh || calm ? 1 : 1 - Math.exp(-dt * (intro < 1 ? 6 : 13));
-    tip.x = lerp(tip.x, n.x, k);
-    tip.y = lerp(tip.y, n.y, k);
-
-    /* camera: near the stitches while the name is written, then on the rails */
+    /* camera: near the cloth while the name is written, then on the rails */
     let c = sample(flight?.end ?? now);
     if (flight) {
       const {view: a} = flight;
@@ -426,13 +433,13 @@ export async function createStage(canvas: HTMLCanvasElement, calm: boolean): Pro
       c = Object.fromEntries(CH.map((k) => [k, lerp(a[k], b[k], eased)])) as typeof c;
     }
     view = c;
-    const near = calm ? 0 : 1 - smoothstep(intro, 0.45, 1);
+    const near = calm ? 0 : 1 - smootherstep(intro, 0.2, 1);
     const sway = Math.min(1, c.d / 30);
     lean.lerp(mouse, (1 - Math.exp(-dt * 6)) * smoothstep(pulse, 0, 1));
     const yaw = c.yaw + lean.x * 0.05 * sway;
     const pitch = c.pitch - lean.y * 0.04 * sway + near * 0.5;
     const d = c.d * (1 - near * 0.42);
-    look.set(lerp(c.x, tip.x, near * 0.7), lerp(c.y, tip.y, near * 0.55), 0);
+    look.set(lerp(c.x, sweep[0](intro), near * 0.7), lerp(c.y, sweep[1](intro), near * 0.55), 0);
     look.z = fold(look.x, look.y);
     camera.position
       .set(Math.sin(yaw) * Math.cos(pitch), -Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch))
@@ -512,7 +519,7 @@ export async function createStage(canvas: HTMLCanvasElement, calm: boolean): Pro
   intro = calm ? 1 : 0;
   readTo = 9;
   stop = undefined;
-  tip.set(...works.name.last, 0);
+  haste = 0;
   await breathe();
   last = performance.now();
   // Phones can settle on their width late and never say so, which would leave the picture stretched
