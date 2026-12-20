@@ -2,49 +2,87 @@
 import * as THREE from 'three';
 import {shared} from './fabric';
 
+// Every solid thing writes how near it is (1/distance) into the picture's unused alpha.
+// That is all the blur needs, and far cheaper than handing over the depth buffer.
+THREE.ShaderChunk.opaque_fragment += '\n#ifdef OPAQUE\ngl_FragColor.a = gl_FragCoord.w;\n#endif';
+
+/** The blur is measured in squares this many pixels wide. */
+const SQUARE = 8;
+const BLUR = /* glsl */ `
+      uniform float uFocus, uMax, uOpen;
+      float coc(float near){ return clamp(max(abs(1. - uFocus*near) - .045, 0.)*3.4*uOpen, 0., 1.)*uMax; }`;
+
 export function makeLens(renderer: THREE.WebGLRenderer, camera: THREE.PerspectiveCamera) {
   const target = new THREE.WebGLRenderTarget(4, 4, {
     type: THREE.HalfFloatType,
     samples: 4,
-    depthTexture: new THREE.DepthTexture(4, 4, THREE.UnsignedIntType),
+    resolveDepthBuffer: false,
   });
   const uniforms = {
     tC: {value: target.texture},
-    tD: {value: target.depthTexture},
     uPx: {value: new THREE.Vector2()},
     uFocus: {value: 10},
-    uNF: {value: new THREE.Vector2(camera.near, camera.far)},
     uMax: {value: 10},
     uOpen: {value: 1},
     uT: shared.uTime,
     uFade: {value: 1},
+    tM: {value: null as THREE.Texture | null},
   };
-  const mat = new THREE.ShaderMaterial({
-    uniforms,
-    vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }',
-    fragmentShader: /* glsl */ `
-      varying vec2 vUv;
-      uniform sampler2D tC, tD; uniform vec2 uPx, uNF; uniform float uFocus, uMax, uOpen, uT, uFade;
-      float dist(vec2 u){
-        float z = textureLod(tD, u, 0.).x*2. - 1.;
-        return 2.*uNF.x*uNF.y/(uNF.y + uNF.x - z*(uNF.y - uNF.x));
+  const screen = (fragmentShader: string) =>
+    new THREE.ShaderMaterial({
+      uniforms,
+      vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }',
+      fragmentShader,
+      depthTest: false,
+      depthWrite: false,
+    });
+
+  // How blurred anything gets, square by square. Where nothing is, the lens has nothing to gather
+  const tile = () => new THREE.WebGLRenderTarget(4, 4, {depthBuffer: false, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter});
+  const [most, spread] = [tile(), tile()];
+  const measure = screen(/* glsl */ `
+    uniform sampler2D tC;${BLUR}
+    void main(){
+      ivec2 o = ivec2(gl_FragCoord.xy)*${SQUARE}, end = textureSize(tC, 0) - 1;
+      float lo = 1e4, hi = 0.;
+      for (int y = 0; y < ${SQUARE}; y++) for (int x = 0; x < ${SQUARE}; x++) {
+        float z = texelFetch(tC, min(o + ivec2(x, y), end), 0).a;
+        lo = min(lo, z); hi = max(hi, z);
       }
-      float coc(float d){ return clamp(max(abs(d - uFocus)/d - .045, 0.)*3.4*uOpen, 0., 1.)*uMax; }
+      // The nearest or the farthest point is the most blurred
+      gl_FragColor = vec4(max(coc(lo), coc(hi))/uMax + 1./255.);
+    }`);
+  const widen = screen(/* glsl */ `
+    uniform sampler2D tM; uniform float uMax;
+    void main(){
+      ivec2 o = ivec2(gl_FragCoord.xy), end = textureSize(tM, 0) - 1;
+      int k = int(ceil(uMax/${SQUARE}.));
+      float m = 0.;
+      for (int y = -k; y <= k; y++) for (int x = -k; x <= k; x++) m = max(m, texelFetch(tM, clamp(o + ivec2(x, y), ivec2(0), end), 0).x);
+      gl_FragColor = vec4(m);
+    }`);
+  const mat = screen(/* glsl */ `
+      varying vec2 vUv;
+      uniform sampler2D tC, tM; uniform vec2 uPx; uniform float uT, uFade;${BLUR}
       float hash(vec2 p){ return fract(sin(dot(p, vec2(12.98,78.23)))*43758.5); }
       void main(){
-        vec3 sum = textureLod(tC, vUv, 0.).rgb; float n = 1.;
+        vec4 here = textureLod(tC, vUv, 0.); vec3 sum = here.rgb; float n = 1.;
         float a = hash(gl_FragCoord.xy)*6.283;
         // Seen square on, everything is in focus and there is nothing to gather
         if (uOpen > .2501) {
-          float d0 = dist(vUv), c0 = coc(d0);
+          float c0 = coc(here.a);
+          float m = texelFetch(tM, ivec2(gl_FragCoord.xy)/${SQUARE}, 0).x*uMax + 1.;
           // Golden spiral: each sample counts only if its own blur reaches this pixel
           for (int i = 1; i < 25; i++) {
             float r = sqrt(float(i)/24.)*uMax; a += 2.39996;
+            // No blur round here reaches further
+            if (r > m) break;
             vec2 u = vUv + vec2(cos(a), sin(a))*r*uPx;
-            float d = dist(u), c = coc(d);
-            if (d > d0) c = min(c, c0*1.5);
+            vec4 there = textureLod(tC, u, 0.);
+            float c = coc(there.a);
+            if (there.a < here.a) c = min(c, c0*1.5);
             float w = smoothstep(r - 1., r + 1., c);
-            sum += mix(sum/n, min(textureLod(tC, u, 0.).rgb, vec3(6.)), w); n += 1.;
+            sum += mix(sum/n, min(there.rgb, vec3(6.)), w); n += 1.;
           }
         }
         vec3 col = sum/n;
@@ -54,19 +92,22 @@ export function makeLens(renderer: THREE.WebGLRenderer, camera: THREE.Perspectiv
         gl_FragColor = vec4(mix(vec3(.008,.0085,.01), col, uFade), 1.);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
-      }`,
-    depthTest: false,
-    depthWrite: false,
-  });
+      }`);
   const flat = new THREE.Scene();
   const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), mat);
   quad.frustumCulled = false;
   flat.add(quad);
+  const pass = (m: THREE.ShaderMaterial, to: THREE.WebGLRenderTarget | null) => {
+    quad.material = m;
+    renderer.setRenderTarget(to);
+    renderer.render(flat, camera);
+  };
   return {
     uniforms,
     drawn: {calls: 0, triangles: 0},
     size(w: number, h: number) {
       target.setSize(Math.round(w), Math.round(h));
+      for (const t of [most, spread]) t.setSize(Math.ceil(target.width / SQUARE), Math.ceil(target.height / SQUARE));
       uniforms.uPx.value.set(1 / w, 1 / h);
       uniforms.uMax.value = Math.min(22, h * 0.013);
     },
@@ -74,17 +115,27 @@ export function makeLens(renderer: THREE.WebGLRenderer, camera: THREE.Perspectiv
     compile(scene: THREE.Scene) {
       renderer.setRenderTarget(target);
       const drawn = renderer.compileAsync(scene, camera);
+      renderer.setRenderTarget(most);
+      const small = [measure, widen].map((m) => {
+        quad.material = m;
+        return renderer.compileAsync(flat, camera);
+      });
+      quad.material = mat;
       renderer.setRenderTarget(null);
-      return Promise.all([drawn, renderer.compileAsync(flat, camera)]);
+      return Promise.all([drawn, ...small, renderer.compileAsync(flat, camera)]);
     },
     render(scene: THREE.Scene) {
-      // Depth is only read to blur
-      target.resolveDepthBuffer = uniforms.uOpen.value > 0.2501;
+      const blur = uniforms.uOpen.value > 0.2501;
       renderer.setRenderTarget(target);
       renderer.render(scene, camera);
       this.drawn = {calls: renderer.info.render.calls, triangles: renderer.info.render.triangles};
-      renderer.setRenderTarget(null);
-      renderer.render(flat, camera);
+      if (blur) {
+        pass(measure, most);
+        uniforms.tM.value = most.texture;
+        pass(widen, spread);
+        uniforms.tM.value = spread.texture;
+      }
+      pass(mat, null);
     },
   };
 }

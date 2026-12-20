@@ -1,11 +1,11 @@
 // The timeline: what is being sewn, and where the camera stands.
 import * as THREE from 'three';
 import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
-import {FLOOR} from './bag';
 import type {StopId} from './content';
 import {fold, initFabric, scale, shared} from './fabric';
 import {makeLens} from './lens';
 import {HAND, SPOT, makeQuilt, type SpotId, type Work} from './quilt';
+import {makeRoom} from './room';
 import {pchip} from './stitch';
 
 const {lerp, clamp, smoothstep, degToRad} = THREE.MathUtils;
@@ -39,7 +39,7 @@ const VIEWS: Record<Place, Shot> = {
   iitgn: spot('iitgn', 12.2, 11.4, -0.12, 0.22, 0.02, -1),
   bloom: spot('bloom', 9.8, 9.8, -0.24, 0.26, 0.03, 1),
   watchdog: spot('watchdog', 9.8, 9.8, 0.2, 0.28, -0.04, 1),
-  hello: shot(4, -18.2, 74, 82, 0.36, -0.12, 0, 1),
+  hello: shot(2, -22, 80, 96, 0.3, -0.1, 0, 1),
 };
 
 /** The sewing's own length in screens, and the moment in it (0 to 1) where each stop rests. */
@@ -118,7 +118,7 @@ export async function createStage(canvas: HTMLCanvasElement, calm: boolean): Pro
   initFabric(Math.min(8, renderer.capabilities.getMaxAnisotropy()));
 
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color('#d9c6a4');
+  scene.background = new THREE.Color('#8d8c89');
   const pmrem = new THREE.PMREMGenerator(renderer);
   scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.03).texture;
   scene.environmentIntensity = 0.42;
@@ -133,37 +133,7 @@ export async function createStage(canvas: HTMLCanvasElement, calm: boolean): Pro
   rim.position.set(30, -20, 14);
   scene.add(sun, sun.target, rim);
 
-  // A studio sweep: the floor curves up into the wall behind
-  const sweep = new THREE.PlaneGeometry(1400, 1, 1, 40);
-  {
-    const p = sweep.attributes.position;
-    const R = 90;
-    const Z0 = -90;
-    for (let i = 0; i < p.count; i++) {
-      const k = 40 - Math.floor(i / 2);
-      const a = clamp((k - 1) / 38, 0, 1) * (Math.PI / 2);
-      const y = k === 40 ? 600 : FLOOR + R - Math.cos(a) * R;
-      p.setXYZ(i, p.getX(i), y, k === 0 ? 300 : Z0 - Math.sin(a) * R);
-    }
-    sweep.computeVertexNormals();
-  }
-  const studio = new THREE.Mesh(sweep, new THREE.MeshStandardMaterial({color: '#d9c6a4', roughness: 1}));
-  studio.receiveShadow = true;
-  studio.renderOrder = 1;
-  scene.add(studio);
-  // Where the bag meets the floor, hardly any light gets in
-  const [dark, dc] = [document.createElement('canvas'), 256];
-  dark.width = dark.height = dc;
-  const pen = dark.getContext('2d')!;
-  pen.filter = 'blur(16px)';
-  pen.fillRect(50, 62, 156, 132);
-  const contact = new THREE.Mesh(
-    new THREE.PlaneGeometry(76, 38).rotateX(-Math.PI / 2),
-    new THREE.MeshBasicMaterial({map: new THREE.CanvasTexture(dark), color: '#2a1608', transparent: true, opacity: 0.7, depthWrite: false}),
-  );
-  contact.position.set(0, FLOOR + 0.06, -13.5);
-  contact.renderOrder = 2;
-  scene.add(contact);
+  const room = makeRoom(scene, renderer);
 
   const t0 = performance.now();
   const {works, paths, swing} = makeQuilt(scene);
@@ -261,6 +231,7 @@ export async function createStage(canvas: HTMLCanvasElement, calm: boolean): Pro
   const tip = new THREE.Vector3(...works.name.last, 0);
   const look = new THREE.Vector3();
   let beat = 0;
+  let shadowsEvery = 2;
 
   const mouse = new THREE.Vector2(0, 0);
   let pointed = false;
@@ -345,6 +316,9 @@ export async function createStage(canvas: HTMLCanvasElement, calm: boolean): Pro
       .set(Math.sin(yaw) * Math.cos(pitch), -Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch))
       .multiplyScalar(d)
       .add(look);
+    // Never down through the desk
+    const low = 3 - room.height(camera.position);
+    if (low > -3) camera.position.addScaledVector(room.up, low > 3 ? low : (low + 3) ** 2 / 12);
     camera.up.set(Math.sin(c.roll), Math.cos(c.roll), 0);
     camera.lookAt(look);
     camera.setViewOffset(innerWidth, innerHeight, c.ox * innerWidth, c.oy * innerHeight, innerWidth, innerHeight);
@@ -377,8 +351,8 @@ export async function createStage(canvas: HTMLCanvasElement, calm: boolean): Pro
 
     scale.screen = (innerHeight * ratios[pace]) / (2 * d * Math.tan(degToRad(camera.fov / 2)));
     scale.shadow = 1024 / reach;
-    // Shadows keep up at half rate, at half the price
-    renderer.shadowMap.needsUpdate = beat++ % 2 === 0;
+    // Shadows keep up at half rate, at half the price, or less where even that is too much
+    renderer.shadowMap.needsUpdate = beat++ % shadowsEvery === 0;
     lens.render(scene);
     if (import.meta.env.DEV) drawn = lens.drawn;
 
@@ -402,12 +376,14 @@ export async function createStage(canvas: HTMLCanvasElement, calm: boolean): Pro
     if (raw > 200 || ++count < 30) return;
     ms = lerp(ms || raw, raw, 0.04);
     // At rest a low frame rate hardly shows, but a soft picture does
-    const [limit, floor] = pace === 'still' ? [100, 1] : [26, 0.8];
-    if (ms > limit && ratios[pace] > floor && count > (pace === 'still' ? 40 : 90)) {
-      ratios[pace] = Math.max(floor, ratios[pace] * 0.8);
+    const limit = pace === 'still' ? 100 : 26;
+    if (ms < limit || count < (pace === 'still' ? 40 : 90)) return;
+    // Never drawn coarser than the screen's own plain pixels
+    if (ratios[pace] > 1) {
+      ratios[pace] = Math.max(1, ratios[pace] * 0.8);
       count = ms = 0;
       sharpen();
-    }
+    } else shadowsEvery = 4;
   });
   if (import.meta.env.DEV) {
     const born = Math.round(performance.now());

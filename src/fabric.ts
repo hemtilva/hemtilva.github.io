@@ -81,6 +81,17 @@ float fold(vec2 p){
     - uPoke.z*exp(-dot(q,q)/2.6);
 }`;
 
+/** For see-through darkening: the picture's alpha holds how near each point is (see lens.ts), and is left alone. */
+export const OVERLAY = {
+  transparent: true,
+  depthWrite: false,
+  blending: THREE.CustomBlending,
+  blendSrc: THREE.SrcAlphaFactor,
+  blendDst: THREE.OneMinusSrcAlphaFactor,
+  blendSrcAlpha: THREE.ZeroFactor,
+  blendDstAlpha: THREE.OneFactor,
+} as const;
+
 type Uniforms = Record<string, THREE.IUniform>;
 
 /** Splices our GLSL into a stock three.js material, keeping its lighting. */
@@ -98,6 +109,19 @@ function splice<M extends THREE.Material>(
   };
   mat.customProgramCacheKey = () => key;
   return mat;
+}
+
+/** Big pieces are cut into tiles this wide, so what is out of view is never worked on. */
+const TILE = 12;
+/** A ball round everything that rides on the cloth near these points. */
+function ball(pts: Iterable<[number, number]>): THREE.Sphere {
+  const box = new THREE.Box3();
+  const v = new THREE.Vector3();
+  for (const [x, y] of pts) box.expandByPoint(v.set(x, y, fold(x, y)));
+  const s = box.getBoundingSphere(new THREE.Sphere());
+  // Room for raised stitches, and for the cloth giving under the pointer
+  s.radius += 1.6;
+  return s;
 }
 
 /* ---------------------------------- cloth --------------------------------- */
@@ -173,11 +197,12 @@ export function cloth(o: {
   grid?: number;
   /** The print has a shape of its own */
   cut?: boolean;
-}): THREE.Mesh {
-  const g = new THREE.PlaneGeometry(o.w, o.h, Math.ceil(o.w * (o.grid ?? 5)), Math.ceil(o.h * (o.grid ?? 5)));
+}): THREE.Object3D {
+  const grid = o.grid ?? 5;
+  const [nx, ny] = [Math.ceil(o.w * grid), Math.ceil(o.h * grid)];
+  const g = new THREE.PlaneGeometry(o.w, o.h, nx, ny);
   g.rotateZ(o.rot ?? 0);
   g.translate(o.cx, o.cy, 0);
-  g.boundingSphere = new THREE.Sphere(new THREE.Vector3(o.cx, o.cy, 0), Math.hypot(o.w, o.h) / 2 + 6);
   const map = new THREE.CanvasTexture(o.print);
   map.colorSpace = THREE.SRGBColorSpace;
   map.anisotropy = 8;
@@ -234,13 +259,10 @@ export function cloth(o: {
       ],
     ],
   );
-  const mesh = new THREE.Mesh(g, mat);
-  mesh.receiveShadow = true;
-  if (o.lift) mesh.renderOrder = -1;
-  else {
-    // The bag's own cloth throws a shadow; patches have a painted one
-    mesh.castShadow = true;
-    mesh.customDepthMaterial = splice(
+  // The bag's own cloth throws a shadow; patches have a painted one
+  const depth =
+    !o.lift &&
+    splice(
       new THREE.MeshDepthMaterial({map, alphaTest: cut ? 0.5 : 0, side: THREE.DoubleSide}),
       'clothDepth',
       uniforms,
@@ -250,8 +272,53 @@ export function cloth(o: {
       ],
       [],
     );
-  }
-  return mesh;
+  const whole = new THREE.Group();
+  const p = g.attributes.position;
+  const step = Math.round(TILE * grid);
+  for (let y0 = 0; y0 < ny; y0 += step)
+    for (let x0 = 0; x0 < nx; x0 += step) {
+      const [x1, y1] = [Math.min(nx, x0 + step), Math.min(ny, y0 + step)];
+      const idx: number[] = [];
+      // Squares `k` cells wide: single ones, and double ones for when a cell is hardly a speck
+      const weave = (k: number) => {
+        for (let y = y0; y < y1; y += k)
+          for (let x = x0; x < x1; x += k) {
+            const [r, b] = [Math.min(x1, x + k), Math.min(y1, y + k)];
+            const at = (i: number, j: number) => j * (nx + 1) + i;
+            idx.push(at(x, y), at(x, b), at(r, y), at(x, b), at(r, b), at(r, y));
+          }
+        return idx.length;
+      };
+      const full = weave(1);
+      const all = weave(2);
+      const part = new THREE.BufferGeometry();
+      for (const name in g.attributes) part.setAttribute(name, g.attributes[name]);
+      part.setIndex(idx);
+      part.boundingSphere = ball(
+        (function* (): Generator<[number, number]> {
+          for (let y = y0; ; y = Math.min(y1, y + 5)) {
+            for (let x = x0; ; x = Math.min(x1, x + 5)) {
+              const i = y * (nx + 1) + x;
+              yield [p.getX(i), p.getY(i)];
+              if (x === x1) break;
+            }
+            if (y === y1) break;
+          }
+        })(),
+      );
+      const mesh = new THREE.Mesh(part, mat);
+      mesh.receiveShadow = true;
+      if (o.lift) mesh.renderOrder = -1;
+      if (depth) {
+        mesh.castShadow = true;
+        mesh.customDepthMaterial = depth;
+      }
+      const pick = (px: number) => (px / grid < 3.5 ? part.setDrawRange(full, all - full) : part.setDrawRange(0, full));
+      mesh.onBeforeRender = () => pick(scale.screen);
+      mesh.onBeforeShadow = () => pick(scale.shadow);
+      whole.add(mesh);
+    }
+  return whole;
 }
 
 /** Soft contact shadow under raised work, made from a blurred copy of its shape. */
@@ -264,9 +331,8 @@ export function shade(o: {cx: number; cy: number; w: number; h: number; rot?: nu
     new THREE.MeshBasicMaterial({
       map: new THREE.CanvasTexture(o.img),
       color: '#12030a',
-      transparent: true,
+      ...OVERLAY,
       opacity: o.alpha,
-      depthWrite: false,
       polygonOffset: true,
       polygonOffsetFactor: -0.4,
       polygonOffsetUnits: -2,
@@ -330,25 +396,22 @@ function strand(long: number, round: number, pos: number[] = [], idx: number[] =
 }
 
 export interface Threads {
-  mesh: THREE.Mesh;
+  mesh: THREE.Object3D;
   prog: THREE.IUniform<number>;
   count: number;
 }
 
 export function threads(list: Stitch[], o: {metal?: number; soft?: number; detail?: [number, number]} = {}): Threads {
-  const g = new THREE.InstancedBufferGeometry();
   // Two strands in one buffer: the full one, and a simple one for far away
   const {pos, idx} = strand(...(o.detail ?? [7, 5]));
   const full = idx.length;
   strand(3, 4, pos, idx);
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setIndex(idx);
+  const shape = new THREE.Float32BufferAttribute(pos, 3);
+  const index = new THREE.Uint16BufferAttribute(idx, 1);
   const n = list.length;
   const seg = new Float32Array(n * 4);
   const par = new Float32Array(n * 4);
   const col = new Float32Array(n * 3);
-  const box = new THREE.Box2();
-  const v = new THREE.Vector2();
   list.forEach((t, i) => {
     seg.set(t.seg, i * 4);
     // Hand tension: no two stitches sit quite the same
@@ -356,14 +419,15 @@ export function threads(list: Stitch[], o: {metal?: number; soft?: number; detai
     par.set([t.r * (1 + j * 0.16), i / n, t.high * (1 + j * 0.3), t.lift], i * 4);
     const c = 1 + j * 0.12;
     col.set([t.color.r * c, t.color.g * c, t.color.b * c], i * 3);
-    box.expandByPoint(v.set(t.seg[0], t.seg[1]));
   });
-  g.setAttribute('iSeg', new THREE.InstancedBufferAttribute(seg, 4));
-  g.setAttribute('iP', new THREE.InstancedBufferAttribute(par, 4));
-  g.setAttribute('iCol', new THREE.InstancedBufferAttribute(col, 3));
-  g.instanceCount = n;
-  const c = box.getCenter(new THREE.Vector2());
-  g.boundingSphere = new THREE.Sphere(new THREE.Vector3(c.x, c.y, 0), box.getSize(v).length() / 2 + 6);
+  // Stitches that lie near each other go together. Each still knows its place in the sewing
+  const tiles = new Map<string, number[]>();
+  list.forEach(({seg: s}, i) => {
+    const key = n < 400 ? '' : `${Math.round((s[0] + s[2]) / 2 / TILE)},${Math.round((s[1] + s[3]) / 2 / TILE)}`;
+    const tile = tiles.get(key);
+    if (tile) tile.push(i);
+    else tiles.set(key, [i]);
+  });
 
   const prog = {value: 1};
   const uniforms: Uniforms = {...shared, uProg: prog, uSoft: {value: o.soft ?? Math.min(0.5, 70 / n)}};
@@ -408,15 +472,8 @@ export function threads(list: Stitch[], o: {metal?: number; soft?: number; detai
       ],
     ],
   );
-  const mesh = new THREE.Mesh(g, mat);
-  mesh.castShadow = mesh.receiveShadow = true;
-  // What is on top is drawn first, so nothing hidden is shaded
-  mesh.renderOrder = -2;
   const thick = list.reduce((m, t) => Math.max(m, t.r), 0);
-  const pick = (px: number) => (thick * px < 1 ? g.setDrawRange(full, idx.length - full) : g.setDrawRange(0, full));
-  mesh.onBeforeRender = () => pick(scale.screen);
-  mesh.onBeforeShadow = () => pick(scale.shadow);
-  mesh.customDepthMaterial = splice(
+  const depth = splice(
     new THREE.MeshDepthMaterial({side: THREE.DoubleSide}),
     'threadDepth',
     uniforms,
@@ -426,5 +483,30 @@ export function threads(list: Stitch[], o: {metal?: number; soft?: number; detai
     ],
     [],
   );
-  return {mesh, prog, count: n};
+  const whole = new THREE.Group();
+  for (const tile of tiles.values()) {
+    const g = new THREE.InstancedBufferGeometry();
+    g.setAttribute('position', shape);
+    g.setIndex(index);
+    const share = (from: Float32Array, size: number) => {
+      const own = new Float32Array(tile.length * size);
+      tile.forEach((i, k) => own.set(from.subarray(i * size, (i + 1) * size), k * size));
+      return new THREE.InstancedBufferAttribute(own, size);
+    };
+    g.setAttribute('iSeg', share(seg, 4));
+    g.setAttribute('iP', share(par, 4));
+    g.setAttribute('iCol', share(col, 3));
+    g.instanceCount = tile.length;
+    g.boundingSphere = ball(tile.flatMap((i): [number, number][] => [[list[i].seg[0], list[i].seg[1]], [list[i].seg[2], list[i].seg[3]]]));
+    const mesh = new THREE.Mesh(g, mat);
+    mesh.castShadow = mesh.receiveShadow = true;
+    // What is on top is drawn first, so nothing hidden is shaded
+    mesh.renderOrder = -2;
+    const pick = (px: number) => (thick * px < 1 ? g.setDrawRange(full, idx.length - full) : g.setDrawRange(0, full));
+    mesh.onBeforeRender = () => pick(scale.screen);
+    mesh.onBeforeShadow = () => pick(scale.shadow);
+    mesh.customDepthMaterial = depth;
+    whole.add(mesh);
+  }
+  return {mesh: whole, prog, count: n};
 }

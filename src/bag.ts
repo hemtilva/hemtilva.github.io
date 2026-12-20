@@ -1,6 +1,7 @@
 // The backpack itself: everything that is not cloth lying under the embroidery.
 import * as THREE from 'three';
 import {BODY, LID, POCKET, fold, girth, weaveMap, type Box} from './fabric';
+import {fuse} from './fuse';
 import type {Pt} from './stitch';
 
 /** The rounded corners of a box, clockwise from the top left, `inset` in from its edge. */
@@ -57,6 +58,12 @@ const BACK = -23;
 /** The sides belly out between front and back. */
 const BELLY = 2.6;
 export const FLOOR = -56.8;
+/** It leans back this far, on the front of its foot: the desk then falls away towards us. */
+export const LEAN = 0.15;
+export const FOOT = -9;
+const deskAt = (z: number) => FLOOR - (z - FOOT) * Math.tan(LEAN);
+/** The soft foot gives way to the desk the further back it goes. */
+const squash = (y: number, z: number) => y + Math.max(0, FOOT - z) * Math.tan(LEAN) * THREE.MathUtils.smoothstep(-y, 34, 56);
 
 type V = [number, number, number];
 
@@ -158,7 +165,7 @@ export function makeBag(scene: THREE.Scene) {
       const t = k / levels;
       const out = BELLY * Math.sin(t * Math.PI) + 0.12 * Math.sin(run * 0.7 + t * 4) * Math.sin(t * Math.PI);
       const z = z0 + (BACK - z0) * t;
-      pos.push(x - ((by - ay) / l) * out, y + ((bx - ax) / l) * out, z);
+      pos.push(x - ((by - ay) / l) * out, squash(y + ((bx - ax) / l) * out, z), z);
       uv.push(run / 1.2, (z - z0) / 1.2);
       if (i && k < levels) {
         const q = i * (levels + 1) + k;
@@ -173,13 +180,13 @@ export function makeBag(scene: THREE.Scene) {
   wall.computeVertexNormals();
   add(new THREE.Mesh(wall, canvas));
 
-  const back = new THREE.Mesh(new THREE.ShapeGeometry(new THREE.Shape(edge.map(([x, y]) => new THREE.Vector2(x, y)))), canvas);
+  const back = new THREE.Mesh(new THREE.ShapeGeometry(new THREE.Shape(edge.map(([x, y]) => new THREE.Vector2(x, squash(y, BACK))))), canvas);
   back.position.z = BACK;
   add(back);
 
   // Rubber piping closes both edges
   const ring = (z: (x: number, y: number) => number, r: number) => {
-    const c = new THREE.CatmullRomCurve3(edge.map(([x, y]) => new THREE.Vector3(x, y, z(x, y))), true, 'centripetal');
+    const c = new THREE.CatmullRomCurve3(edge.map(([x, y]) => new THREE.Vector3(x, squash(y, z(x, y)), z(x, y))), true, 'centripetal');
     add(new THREE.Mesh(new THREE.TubeGeometry(c, 600, r, 10, true), rubber));
   };
   ring((x, y) => fold(x, y) - 0.05, 0.42);
@@ -192,7 +199,8 @@ export function makeBag(scene: THREE.Scene) {
     const l = Math.hypot(bx - ax, by - ay) || 1;
     const out = BELLY * Math.sin(0.68 * Math.PI) - 0.1;
     const z0 = fold(x, y);
-    return new THREE.Vector3(x - ((by - ay) / l) * out, y + ((bx - ax) / l) * out, z0 + (BACK - z0) * 0.68);
+    const z = z0 + (BACK - z0) * 0.68;
+    return new THREE.Vector3(x - ((by - ay) / l) * out, squash(y + ((bx - ax) / l) * out, z), z);
   });
   add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(seam, true, 'centripetal'), 600, 0.4, 8, true), rubber));
 
@@ -219,11 +227,11 @@ export function makeBag(scene: THREE.Scene) {
     tab.position.set(...wall(-9.4, 0.4, 0.9));
   }
 
-  // One loose end hangs to the floor and lies there
+  // One loose end hangs to the desk and lies there
   add(
     strap(
-      [[19, -11, -29], [25, -16, -28], [29, -26, -26], [31, -38, -23.5], [31.4, -49, -20], [31.6, -55, -15], [34.4, FLOOR + 0.5, -10.5], [38, FLOOR + 0.45, -6]],
-      3, 0.4, band, [[0.9, 0.2, 0.4], [0.8, 0, -0.7]], 3.4,
+      [[19, -11, -29], [25, -16, -28], [29, -26, -26], [31, -38, -23.5], [31.4, -49, -20], [31.6, -54, -15], [34.4, deskAt(-10.5) + 0.4, -10.5], [38, deskAt(-6) + 0.3, -6]],
+      3, 0.8, band, [[0.9, 0.2, 0.4], [0.8, 0, -0.7]], 3.4,
     ),
   );
   const buckle = add(new THREE.Mesh(new THREE.TorusGeometry(2.1, 0.42, 10, 4, Math.PI * 2), rubber));
@@ -259,7 +267,8 @@ export function makeBag(scene: THREE.Scene) {
   const charm = keychain(steel);
   charm.position.set(lidEnd[0], lidEnd[1] + 0.6, fold(lidEnd[0], lidEnd[1] + 0.6) + 0.5);
   charm.scale.setScalar(0.86);
-  add(charm);
+  fuse(charm);
+  scene.add(charm);
 
   // The maker's label
   const label = add(new THREE.Mesh(new THREE.PlaneGeometry(5.4, 2.2, 12, 4), new THREE.MeshStandardMaterial({map: labelPrint(), roughness: 0.55})));
@@ -271,10 +280,9 @@ export function makeBag(scene: THREE.Scene) {
   }
   label.geometry.computeVertexNormals();
 
-  for (const o of all) {
-    o.traverse((m) => (m.castShadow = m.receiveShadow = true));
-    scene.add(o);
-  }
+  const still = new THREE.Group().add(...all);
+  fuse(still);
+  scene.add(still);
   return {
     /** The keychain never hangs quite still */
     swing(t: number) {
