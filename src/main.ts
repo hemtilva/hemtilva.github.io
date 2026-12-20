@@ -1,4 +1,3 @@
-import '@fontsource/gloock/latin-400.css';
 import '@fontsource/inter-tight/latin-500.css';
 import '@fontsource/inter-tight/latin-700.css';
 import '@fontsource/sacramento/latin-400.css';
@@ -89,8 +88,7 @@ async function start() {
   addEventListener('scroll', begin, {once: true, passive: true});
 
   const room = () => root.scrollHeight - innerHeight;
-  const go = (id: StopId, smooth = true) =>
-    scrollTo({top: SEAT[id] * room(), behavior: smooth && !calm ? 'smooth' : 'instant'});
+  const go = (id: StopId) => scrollTo({top: SEAT[id] * room(), behavior: 'instant'});
   const at = () => Math.min(1, Math.max(0, scrollY / room()));
   const onScroll = () => stage.to(at());
   addEventListener('scroll', onScroll, {passive: true});
@@ -118,11 +116,14 @@ async function start() {
     if (!a) return;
     e.preventDefault();
     history.replaceState(null, '', a.hash);
-    go(a.hash.slice(1) as StopId);
+    const id = a.hash.slice(1) as StopId;
+    // The page jumps there; the camera glides straight across
+    stage.fly(SEAT[id]);
+    go(id);
   });
 
   const hash = location.hash.slice(1);
-  if (hash in SEAT) go(hash as StopId, false);
+  if (hash in SEAT) go(hash as StopId);
   stage.to(at(), true);
 }
 

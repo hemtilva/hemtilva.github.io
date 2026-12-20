@@ -98,6 +98,8 @@ interface Act {
 export interface Stage {
   /** Scroll position, 0 to 1. Snap to start there rather than travel. */
   to(p: number, snap?: boolean): void;
+  /** Go straight to a scroll position, without following the thread there */
+  fly(p: number): void;
   /** Called with the stop in view, or null while travelling */
   onStop(fn: (id: StopId | null) => void): void;
   /** Called as a label is scrolled past, with how far through it we are: about -1 to 1 */
@@ -250,6 +252,9 @@ export async function createStage(canvas: HTMLCanvasElement, calm: boolean): Pro
 
   let goal = 0;
   let now = -1;
+  // A straight flight from the menu: where it left from, how far along it is (0 to 1), and for how long
+  let flight: {view: ReturnType<typeof sample>; from: number; end: number; u: number; secs: number} | null = null;
+  let view = sample!(0);
   let intro = calm ? 1 : 0;
   let stopFn: (id: StopId | null) => void = () => {};
   let stop: StopId | null | undefined;
@@ -258,9 +263,21 @@ export async function createStage(canvas: HTMLCanvasElement, calm: boolean): Pro
   let ms = 0;
   let count = 0;
 
+  const spanAt = (t: number) => spans.find((s) => t > s.from && t < s.to);
+  const stopAt = (t: number) => (t < 0.012 ? 'hem' : (spanAt(t)?.id ?? null));
+
   function frame(dt: number) {
     const fresh = now < 0;
-    now = fresh || calm ? goal : lerp(now, goal, 1 - Math.exp(-dt * 5.2));
+    const follow = 1 - Math.exp(-dt * 5.2);
+    let eased = 1;
+    if (flight) {
+      const f = flight;
+      f.u = Math.min(1, f.u + dt / f.secs);
+      eased = f.u * f.u * f.u * (f.u * (f.u * 6 - 15) + 10);
+      // Scrolling on the way moves where it lands
+      f.end = lerp(f.end, goal, follow);
+      now = lerp(f.from, f.end, eased);
+    } else now = fresh || calm ? goal : lerp(now, goal, follow);
     if (Math.abs(now - goal) < 1e-5) now = goal;
     if (!calm) swing((shared.uTime.value += dt));
     // Scrolling on early hurries the writing along rather than cutting it off
@@ -268,7 +285,7 @@ export async function createStage(canvas: HTMLCanvasElement, calm: boolean): Pro
     intro = Math.min(1, intro + dt / (now > 0.012 ? 0.8 : 4.8));
     // Small steps, as when reading, do not count as moving
     const gap = Math.abs(now - goal);
-    const want = intro === 1 && gap < (pace === 'still' ? 6e-3 : 3e-4) ? 'still' : 'moving';
+    const want = intro === 1 && !flight && gap < (pace === 'still' ? 6e-3 : 3e-4) ? 'still' : 'moving';
     if (want !== pace) {
       const same = ratios[want] === ratios[pace];
       pace = want;
@@ -308,7 +325,13 @@ export async function createStage(canvas: HTMLCanvasElement, calm: boolean): Pro
     tip.y = lerp(tip.y, n.y, k);
 
     /* camera: near the stitches while the name is written, then on the rails */
-    const c = sample(now);
+    let c = sample(flight?.end ?? now);
+    if (flight) {
+      const {view: a} = flight;
+      const b = c;
+      c = Object.fromEntries(CH.map((k) => [k, lerp(a[k], b[k], eased)])) as typeof c;
+    }
+    view = c;
     const near = calm ? 0 : 1 - smoothstep(intro, 0.45, 1);
     const sway = pointed ? Math.min(1, c.d / 30) : 0;
     const yaw = c.yaw + mouse.x * 0.05 * sway;
@@ -360,12 +383,15 @@ export async function createStage(canvas: HTMLCanvasElement, calm: boolean): Pro
     lens.render(scene);
     if (import.meta.env.DEV) drawn = lens.drawn;
 
-    const span = spans.find((s) => now > s.from && now < s.to);
-    const here = now < 0.012 ? 'hem' : (span?.id ?? null);
+    // Labels passed on a flight stay put away; the one it is heading for comes up as it arrives
+    const seen = flight ? flight.end : now;
+    const span = spanAt(seen);
+    const here = flight && flight.u < 0.72 ? null : stopAt(seen);
     if (here !== stop) stopFn((stop = here));
     const [r0, r1] = span?.read ?? [0, 0.01];
     if (here && !calm && now !== readTo) readFn(here, clamp((2 * (now - r0)) / (r1 - r0) - 1, -1.5, 1.5));
     readTo = now;
+    if (flight?.u === 1) flight = null;
   }
 
   /* -------------- loop, with the resolution eased down on slow machines -------------- */
@@ -415,6 +441,7 @@ export async function createStage(canvas: HTMLCanvasElement, calm: boolean): Pro
           return +((performance.now() - t) / n).toFixed(1);
         },
         jump: (p: number) => {
+          flight = null;
           goal = now = story(p);
           intro = 1;
         },
@@ -426,7 +453,20 @@ export async function createStage(canvas: HTMLCanvasElement, calm: boolean): Pro
   return {
     to(p, snap) {
       goal = story(p);
-      if (snap) now = -1;
+      if (snap) {
+        flight = null;
+        now = -1;
+      }
+    },
+    fly(p) {
+      const end = story(p);
+      const on = flight && Math.abs(goal - end) < 1e-4;
+      goal = end;
+      // Already there, or on the way there
+      if (calm || now < 0 || on || (!flight && stop === stopAt(end))) return;
+      const b = sample(end);
+      const far = Math.hypot(b.x - view.x, b.y - view.y, b.d - view.d);
+      flight = {view, from: now, end, u: 0, secs: clamp(1 + far / 90, 1.2, 1.9)};
     },
     onStop: (fn) => void (stopFn = fn),
     onRead: (fn) => void (readFn = fn),

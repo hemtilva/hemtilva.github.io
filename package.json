@@ -11,7 +11,6 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@fontsource/gloock": "^5.3.1",
     "@fontsource/inter-tight": "^5.3.1",
     "@fontsource/sacramento": "^5.3.1",
     "@types/three": "^0.187.0",

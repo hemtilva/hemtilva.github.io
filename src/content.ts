@@ -24,7 +24,7 @@ export const STOPS: Stop[] = [
   },
   {
     id: 'shaw',
-    menu: 'Next',
+    menu: 'Experience',
     title: 'D. E. Shaw & Co.',
     text: 'I’ll be a software engineering intern here in the summer of 2027.',
   },
