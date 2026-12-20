@@ -1,10 +1,9 @@
-// The timeline: where the needle is, what it is sewing, and where the camera stands.
+// The timeline: what is being sewn, and where the camera stands.
 import * as THREE from 'three';
 import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
 import type {StopId} from './content';
 import {fold, initFabric, shared} from './fabric';
 import {makeLens} from './lens';
-import {EYE, UP, makeNeedle, makeTail} from './needle';
 import {HAND, SPOT, makeQuilt, type SpotId, type Work} from './quilt';
 import {pchip} from './stitch';
 
@@ -121,7 +120,7 @@ export async function createStage(canvas: HTMLCanvasElement, calm: boolean): Pro
     const c = last ? before + span * 0.66 : REST[id] - span * 0.1;
     acts.push({from: a, to: b, work: paths[id]}, {from: b, to: c, work: works[id]});
     spans.push(last ? {id, from: 0.98, to: 2} : {id, from: REST[id] - span * 0.24, to: REST[id] + span * 0.14});
-    // Chase the needle, close and low
+    // Chase the thread, close and low
     const lean = n % 2 ? -1 : 1;
     for (const [u, w] of [[0.28, 7.5], [0.62, 6.5]]) {
       const p = paths[id].at(u);
@@ -188,15 +187,9 @@ export async function createStage(canvas: HTMLCanvasElement, calm: boolean): Pro
   addEventListener('resize', resize);
 
   /* ------------------------------ moving parts ------------------------------ */
-  const needle = makeNeedle();
-  const tail = makeTail();
-  scene.add(needle, tail.mesh);
+  // Where the newest stitch is
   const tip = new THREE.Vector3(...works.name.last, 0);
-  const dir = new THREE.Vector3(1, 0, 0);
-  const anchor = new THREE.Vector3();
   const look = new THREE.Vector3();
-  const v = new THREE.Vector3();
-  let gait = 0;
   let beat = 0;
 
   const mouse = new THREE.Vector2(0, 0);
@@ -209,7 +202,7 @@ export async function createStage(canvas: HTMLCanvasElement, calm: boolean): Pro
       press = 0.34;
     });
   const ray = new THREE.Raycaster();
-  const ground = new THREE.Plane(UP, 0);
+  const ground = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0);
   const hit = new THREE.Vector3();
 
   let goal = 0;
@@ -236,7 +229,7 @@ export async function createStage(canvas: HTMLCanvasElement, calm: boolean): Pro
       const p = clamp((now - a.from) / len, 0, 1);
       a.work.stitches.prog.value = p;
       if (a.work.patch) {
-        // The patch lands while the needle is still on its way
+        // The patch lands while the thread is still on its way
         const land = clamp((now - a.from + len * 0.55) / (len * 0.6), 0, 1);
         const e = 1 - (1 - land) ** 3;
         const {pivot, shadow, tilt} = a.work.patch;
@@ -251,24 +244,12 @@ export async function createStage(canvas: HTMLCanvasElement, calm: boolean): Pro
       }
     }
 
-    /* needle */
     const n = sewing.at(done);
-    v.set(n.x - tip.x, n.y - tip.y, 0);
-    const moved = v.length();
     const k = fresh || calm ? 1 : 1 - Math.exp(-dt * 13);
-    if (moved > 0.015) dir.lerp(v.normalize(), Math.min(1, dt * 5)).normalize();
     tip.x = lerp(tip.x, n.x, k);
     tip.y = lerp(tip.y, n.y, k);
-    gait += Math.min(moved * k, 0.5);
-    const up = Math.abs(Math.sin(gait * 2.1));
-    tip.z = fold(tip.x, tip.y) + n.lift - 0.06 + up * 0.55;
-    needle.position.copy(tip);
-    v.set(-dir.x * 0.8 + 0.35, -dir.y * 0.8 + 0.2, 0.62 - up * 0.2).normalize();
-    needle.quaternion.setFromUnitVectors(UP, v);
-    anchor.set(n.x - dir.x * 0.15, n.y - dir.y * 0.15, fold(n.x, n.y) + n.lift + 0.05);
-    tail.update(v.multiplyScalar(EYE).add(tip), anchor, dir, sewing.color);
 
-    /* camera: near the needle while the name is written, then on the rails */
+    /* camera: near the stitches while the name is written, then on the rails */
     const c = sample(now);
     const near = calm ? 0 : 1 - smoothstep(intro, 0.45, 1);
     const sway = pointed ? Math.min(1, c.d / 30) : 0;

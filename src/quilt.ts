@@ -20,14 +20,13 @@ const C = {
   sky: '#5fa8b8',
 };
 
-/** Something the needle sews. `at(p)` is where the needle is when it is p done. */
+/** Something sewn. `at(p)` is where the newest stitch is when it is p done. */
 export interface Work {
   group: THREE.Group;
   stitches: Threads;
   /** Patches drop in from above before they are sewn */
   patch?: {pivot: THREE.Vector3; shadow: THREE.Mesh; tilt: number; w: number; h: number};
-  color: THREE.Color;
-  at(p: number): {x: number; y: number; lift: number};
+  at(p: number): {x: number; y: number};
   first: Pt;
   last: Pt;
 }
@@ -142,14 +141,13 @@ function work(layers: Layer[], o: Spin = {}): Work {
   return {
     group,
     stitches,
-    color: list[0].color,
     first: [list[0].seg[0], list[0].seg[1]],
     last: [list[n - 1].seg[2], list[n - 1].seg[3]],
     at(p) {
       const f = Math.min(n - 1e-3, Math.max(0, p * n));
       const s = list[Math.floor(f)].seg;
       const t = f % 1;
-      return {x: s[0] + (s[2] - s[0]) * t, y: s[1] + (s[3] - s[1]) * t, lift};
+      return {x: s[0] + (s[2] - s[0]) * t, y: s[1] + (s[3] - s[1]) * t};
     },
   };
 }

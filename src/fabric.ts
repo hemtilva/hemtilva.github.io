@@ -235,15 +235,20 @@ export interface Stitch {
 const THREAD_VERT = /* glsl */ `
 attribute vec4 iSeg; attribute vec4 iP; attribute vec3 iCol;
 uniform float uProg, uSoft;
-varying vec3 vCol, vTan; varying vec2 vTw;`;
+varying vec3 vCol, vTan; varying vec2 vTw; varying float vGlow;`;
 const THREAD_BODY = /* glsl */ `
-float grow = clamp((uProg*(1. + uSoft) - iP.y)/uSoft, 0., 1.);
-float s = position.x*grow;
+// Neighbours set off at slightly different moments
+float early = fract(sin(iP.y*9173.)*437.5);
+float grow = clamp((uProg*(1. + 1.5*uSoft) - iP.y)/uSoft - .5*early, 0., 1.);
+// A new stitch loops up out of the cloth, then is drawn down flat
+float s = position.x*smoothstep(0., .4, grow);
+float loose = sin(3.14159*sqrt(grow));
+float arch = iP.z + loose*loose*(.15 + .8*min(length(iSeg.zw - iSeg.xy), 1.6));
 vec2 tp = mix(iSeg.xy, iSeg.zw, s);
 float te = 2.*s - 1., ta = abs(te);
-vec3 tc = vec3(tp, fold(tp) + iP.w + iP.z - (iP.z + iP.x*.6)*ta*ta*ta);
+vec3 tc = vec3(tp, fold(tp) + iP.w + arch - (arch + iP.x*.6)*ta*ta*ta);
 // Slope of the arch; the cloth's own slope is too gentle to matter here
-vec3 tT = normalize(vec3(iSeg.zw - iSeg.xy + vec2(1e-6,0.), -6.*(iP.z + iP.x*.6)*te*ta));
+vec3 tT = normalize(vec3(iSeg.zw - iSeg.xy + vec2(1e-6,0.), -6.*(arch + iP.x*.6)*te*ta));
 vec3 tS = normalize(cross(vec3(0.,0.,1.), tT)), tU = cross(tT, tS);
 vec3 tN = tS*position.y + tU*position.z;
 float tr = iP.x*step(1e-4, grow);`;
@@ -298,7 +303,7 @@ export function threads(list: Stitch[], o: {metal?: number; soft?: number; detai
   g.boundingSphere = new THREE.Sphere(new THREE.Vector3(c.x, c.y, 0), box.getSize(v).length() / 2 + 3);
 
   const prog = {value: 1};
-  const uniforms: Uniforms = {...shared, uProg: prog, uSoft: {value: o.soft ?? Math.min(0.5, 14 / n)}};
+  const uniforms: Uniforms = {...shared, uProg: prog, uSoft: {value: o.soft ?? Math.min(0.5, 70 / n)}};
   const metal = o.metal ?? 0;
   const mat = splice(
     new THREE.MeshStandardMaterial({
@@ -314,13 +319,13 @@ export function threads(list: Stitch[], o: {metal?: number; soft?: number; detai
         '#include <beginnormal_vertex>',
         `${THREAD_BODY}
          vec3 objectNormal = tN;
-         vCol = iCol; vTan = normalize(normalMatrix*tT);
+         vCol = iCol; vGlow = step(1e-4, grow)*(1. - grow)*(1. - grow); vTan = normalize(normalMatrix*tT);
          vTw = vec2(s*length(iSeg.zw - iSeg.xy)/iP.x, atan(position.z, position.y));`,
       ],
       ['#include <begin_vertex>', 'vec3 transformed = tc + tN*tr;'],
     ],
     [
-      ['#include <common>', '#include <common>\nvarying vec3 vCol, vTan; varying vec2 vTw;'],
+      ['#include <common>', '#include <common>\nvarying vec3 vCol, vTan; varying vec2 vTw; varying float vGlow;'],
       [
         '#include <color_fragment>',
         `float ph = vTw.x*1.15 + vTw.y*2.;
@@ -331,6 +336,8 @@ export function threads(list: Stitch[], o: {metal?: number; soft?: number; detai
          float occ = mix(.22, 1., smoothstep(-.35, .85, sin(vTw.y)));
          diffuseColor.rgb = vCol*occ*mix(1., mix(.55, 1.12, sqrt(groove))*(.9 + .14*fib), near);`,
       ],
+      // Still warm from being made
+      ['#include <emissivemap_fragment>', 'totalEmissiveRadiance += mix(vCol, vec3(1., .3, .03), .7)*(.25 + .75*occ*groove)*vGlow*1.7;'],
       [
         '#include <normal_fragment_maps>',
         `#include <normal_fragment_maps>

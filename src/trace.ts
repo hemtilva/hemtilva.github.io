@@ -1,4 +1,4 @@
-// Finds the path a pen took through handwriting, so a needle can follow it.
+// Finds the path a pen took through handwriting, so stitches can follow it.
 // Thins the ink to a one pixel line, then joins the pieces that carry straight on.
 import type {Mask, Pt} from './stitch';
 
@@ -215,7 +215,7 @@ export function trace(m: Mask, pen: number): Pt[][] {
   free.sort((p, q) => x(p) - x(q));
   for (const s of free) if (!done.has(s.e)) run(s);
   edges.forEach((_, e) => done.has(e) || run({e, end: 0}));
-  // Dots have no line to follow, so give the needle a tiny one
+  // Dots have no line to follow, so make a tiny one
   for (const k of stops) {
     const [x0, y0] = P(k);
     strokes.push([-2, -1, 0, 1, 2].map((t) => [x0 + t * pen * 0.12, y0 + t * pen * 0.12]));

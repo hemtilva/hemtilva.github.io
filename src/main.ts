@@ -1,7 +1,9 @@
 import '@fontsource/gloock/latin-400.css';
+import '@fontsource/fondamento/latin-400.css';
 import '@fontsource/sacramento/latin-400.css';
 import './style.css';
 import {STOPS, type StopId} from './content';
+import {paint} from './paper';
 
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, text?: string, cls?: string) => {
   const e = document.createElement(tag);
@@ -14,17 +16,37 @@ const main = document.querySelector('main')!;
 const nav = document.querySelector('nav')!;
 const notes = new Map<StopId, HTMLElement>();
 
+// Sheets are painted one at a time so they never hold up the sewing
+const due = new Set<HTMLElement>();
+function paintNext() {
+  const note = [...due].find((n) => n.classList.contains('on')) ?? [...due][0];
+  if (!note) return;
+  due.delete(note);
+  if (note.offsetWidth) paint(note.querySelector('canvas')!, note.offsetWidth, note.offsetHeight, [...notes.values()].indexOf(note) + 1);
+  if (due.size) setTimeout(paintNext, 60);
+}
+const sized = new ResizeObserver((all) => {
+  const idle = !due.size;
+  for (const e of all) due.add(e.target as HTMLElement);
+  if (idle) paintNext();
+});
+
 for (const s of STOPS) {
   const note = el('section', undefined, 'note');
   note.id = s.id;
-  note.append(el(s.id === 'hem' ? 'h1' : 'h2', s.title), el('p', s.text));
-  if (s.result) note.append(el('p', s.result, 'result'));
+  note.style.setProperty('--turn', `${[-1.6, 1.2, -1.1, 1.5, -1.4, 1.8][notes.size % 6]}deg`);
+  const sheet = el('canvas');
+  sheet.setAttribute('aria-hidden', 'true');
+  const page = el('div', undefined, 'page');
+  note.append(sheet, page);
+  page.append(el(s.id === 'hem' ? 'h1' : 'h2', s.title), el('p', s.text));
+  if (s.result) page.append(el('p', s.result, 'result'));
   if (s.details) {
     const d = el('details');
     const ul = el('ul');
     ul.append(...s.details.map((t) => el('li', t)));
     d.append(el('summary', 'How it works'), ul);
-    note.append(d);
+    page.append(d);
   }
   if (s.links) {
     const p = el('p', undefined, 'links');
@@ -33,10 +55,11 @@ for (const s of STOPS) {
       a.href = l.href;
       p.append(a);
     }
-    note.append(p);
+    page.append(p);
   }
   main.append(note);
   notes.set(s.id, note);
+  sized.observe(note);
   if (s.menu) {
     const a = el('a', s.menu);
     a.href = `#${s.id}`;
@@ -52,6 +75,11 @@ async function start() {
   const stage = await createStage(document.querySelector('canvas')!, calm);
   document.querySelector<HTMLElement>('#track')!.style.height = `${(LENGTH + 1) * 100}vh`;
   root.classList.add('sewn');
+  // The first sheet waits for the name to be written
+  const begin = () => root.classList.add('begun');
+  if (calm) begin();
+  setTimeout(begin, 3800);
+  addEventListener('scroll', begin, {once: true, passive: true});
 
   const room = () => root.scrollHeight - innerHeight;
   const go = (id: StopId, smooth = true) =>

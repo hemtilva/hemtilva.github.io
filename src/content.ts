@@ -20,18 +20,18 @@ export const STOPS: Stop[] = [
   {
     id: 'hem',
     title: 'Hem Tilva',
-    text: 'Computer science student at IIT Gandhinagar. Scroll, and follow the needle.',
+    text: 'Computer science student at IIT Gandhinagar. Scroll, and follow the thread.',
   },
   {
     id: 'shaw',
     menu: 'Next',
     title: 'D. E. Shaw & Co.',
-    text: 'The first of two internships I have coming up.',
+    text: 'I’ll be a software engineering intern here in the summer of 2027.',
   },
   {
     id: 'graviton',
     title: 'Graviton Research Capital',
-    text: 'The second upcoming internship.',
+    text: 'I’ll be a software engineering intern here for six months over the winter.',
   },
   {
     id: 'iicpc',
