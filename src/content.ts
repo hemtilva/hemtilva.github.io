@@ -1,7 +1,7 @@
 // Everything the site says lives in this file. Edit here; the bag follows.
 
 export type StopId =
-  | 'hem' | 'shaw' | 'graviton' | 'iicpc' | 'deans' | 'cpi' | 'iitgn'
+  | 'hem' | 'shaw' | 'graviton' | 'iicpc' | 'inter' | 'deans' | 'iitgn'
   | 'bloom' | 'watchdog' | 'hello';
 
 export interface Stop {
@@ -40,14 +40,15 @@ export const STOPS: Stop[] = [
     text: 'I do competitive programming, and it took me to the IICPC regionals.',
   },
   {
-    id: 'deans',
-    title: 'Dean’s List',
-    text: 'Awarded at IIT Gandhinagar for Semester I, 2025–26.',
+    id: 'inter',
+    title: 'Inter IIT silver',
+    text: 'Our team won silver at Inter IIT Tech Meet 14.0 with Viewport, a puzzle game where platforms that line up on screen really do connect.',
+    links: [{label: 'The game', href: 'https://github.com/Digis-Studios/gd-inter-iit-25'}],
   },
   {
-    id: 'cpi',
-    title: '9.34 out of 10',
-    text: 'My CPI so far.',
+    id: 'deans',
+    title: 'Dean’s List',
+    text: 'Awarded at IIT Gandhinagar for Semester I, 2025–26. My CPI so far is 9.34 out of 10.',
   },
   {
     id: 'iitgn',

@@ -10,7 +10,7 @@ const rand = (n: number) => {
 };
 
 /** Weave `w` × `h` CSS pixels of cloth in one colour. `s` is device pixels per CSS pixel. */
-function cloth(w: number, h: number, s: number, [r, g, b]: number[]) {
+function cloth(w: number, h: number, s: number, [r, g, blue]: number[]) {
   const W = Math.round(w * s);
   const H = Math.round(h * s);
   const el = new OffscreenCanvas(W, H);
@@ -18,26 +18,32 @@ function cloth(w: number, h: number, s: number, [r, g, b]: number[]) {
   const img = c.createImageData(W, H);
   const px = img.data;
   const rib = 3 * s;
+  // The ends are folded under, so they curve away
+  const ends = Float64Array.from({length: W}, (_, k) => {
+    const end = Math.min(k / s, w - k / s);
+    return 0.2 * Math.exp(-end / 2.2) - 0.035 * Math.exp(-(((end - 6) / 4) ** 2));
+  });
   for (let j = 0, i = 0; j < H; j++) {
     const n = Math.floor(j / rib);
     const round = Math.sin((j / rib - n) * Math.PI);
-    const shade = 0.92 + round * 0.08 + (rand(n) - 0.5) * 0.05;
     const y = j / s;
+    const side = Math.min(y, h - y);
+    const shade = 0.92 + round * 0.08 + (rand(n) - 0.5) * 0.05 - 0.1 * Math.exp(-side / 1.6);
+    const corner = side < 52;
     for (let k = 0; k < W; k++, i += 4) {
       const x = k / s;
       // Satin: each rib floats over a few threads, then dips, one step along from the row before
-      const dip = (x + n * 4.4) % 11 < 1.6 ? 0.06 : 0;
-      // The ends are folded under, so they curve away
-      const end = Math.min(x, w - x);
-      const side = Math.min(y, h - y);
+      let v = shade - ends[k] + 0.02 * Math.sin((x * 0.9 + y * 0.5) / 95);
+      if ((x + n * 4.4) % 11 < 1.6) v -= 0.06;
       // Pulled tight by the stitch in each corner
-      const pull = 0.07 * Math.exp(-(((Math.hypot(end - 18, side - 17) - 13) / 4) ** 2));
-      const bend = 0.2 * Math.exp(-end / 2.2) + 0.1 * Math.exp(-side / 1.6) - 0.035 * Math.exp(-(((end - 6) / 4) ** 2));
-      const sheen = 0.02 * Math.sin((x * 0.9 + y * 0.5) / 95);
-      const v = shade - dip - bend - pull + sheen;
+      if (corner && (x < 53 || w - x < 53)) {
+        const a = Math.min(x, w - x) - 18;
+        const b = side - 17;
+        v -= 0.07 * Math.exp(-(((Math.sqrt(a * a + b * b) - 13) / 4) ** 2));
+      }
       px[i] = r * v;
       px[i + 1] = g * v;
-      px[i + 2] = b * v;
+      px[i + 2] = blue * v;
       px[i + 3] = 255;
     }
   }

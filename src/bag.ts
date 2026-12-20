@@ -287,6 +287,7 @@ export function makeBag(scene: THREE.Scene) {
     /** The keychain never hangs quite still */
     swing(t: number) {
       charm.rotation.z = 0.07 * Math.sin(t * 1.7) + 0.025 * Math.sin(t * 2.9);
+      charm.updateMatrixWorld();
     },
   };
 }

@@ -48,6 +48,7 @@ const wob = (n: number) => {
 
 /** Fills a shape with parallel rows, breaking long rows in a brick pattern. */
 export function fill(m: Mask, o: {angle: number; pitch: number; max: number}): Seg[] {
+  const {a, w, h} = m;
   const out: Seg[] = [];
   const dx = Math.cos(o.angle);
   const dy = Math.sin(o.angle);
@@ -60,7 +61,18 @@ export function fill(m: Mask, o: {angle: number; pitch: number; max: number}): S
     const at = (u: number): Pt => [cx + dx * u - dy * v, cy + dy * u + dx * v];
     let start: number | null = null;
     for (let u = -R; u <= R; u += step) {
-      const inside = cover(m, ...at(u)) > 0.5;
+      // cover(m, ...at(u)) > 0.5, written out: this runs millions of times
+      const px = (cx + dx * u - dy * v - m.x0) * m.ppu - 0.5;
+      const py = (m.y0 - (cy + dy * u + dx * v)) * m.ppu - 0.5;
+      let inside = false;
+      if (px >= 0 && py >= 0 && px < w - 1 && py < h - 1) {
+        const i = px | 0;
+        const j = py | 0;
+        const fx = px - i;
+        const fy = py - j;
+        const k = j * w + i;
+        inside = (a[k] * (1 - fx) + a[k + 1] * fx) * (1 - fy) + (a[k + w] * (1 - fx) + a[k + w + 1] * fx) * fy > 0.5;
+      }
       if (inside && start === null) start = u;
       if (!inside && start !== null) {
         const len = u - start;
@@ -98,9 +110,11 @@ export function outline(m: Mask): Pt[][] {
   };
   for (let j = 0; j < m.h - 1; j++)
     for (let i = 0; i < m.w - 1; i++) {
-      const c = [A(i, j) > 0.5, A(i + 1, j) > 0.5, A(i + 1, j + 1) > 0.5, A(i, j + 1) > 0.5];
-      const n = +c[0] + +c[1] + +c[2] + +c[3];
-      if (n === 0 || n === 4) continue;
+      const at = j * m.w + i;
+      const first = m.a[at] > 0.5;
+      // Nearly every cell lies wholly inside or outside
+      if (m.a[at + 1] > 0.5 === first && m.a[at + m.w] > 0.5 === first && m.a[at + m.w + 1] > 0.5 === first) continue;
+      const c = [first, m.a[at + 1] > 0.5, m.a[at + m.w + 1] > 0.5, m.a[at + m.w] > 0.5];
       const e: [number, number, number][] = [[i, j, 0], [i + 1, j, 1], [i, j + 1, 0], [i, j, 1]];
       // Walk round the cell: enter where we go from outside to inside
       const ins: number[] = [];

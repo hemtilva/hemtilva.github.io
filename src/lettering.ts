@@ -71,7 +71,9 @@ function shape([glyph, x, y, size]: Letter): Mask {
   c.setTransform(k, 0, 0, -k, (x - x0) * PPU, (y1 - y) * PPU);
   c.fill(new Path2D(d));
   const a = c.getImageData(0, 0, w, h).data;
-  return {a: Float32Array.from({length: w * h}, (_, i) => a[i * 4 + 3] / 255), w, h, ppu: PPU, x0, y0: y1};
+  const ink = new Float32Array(w * h);
+  for (let i = 0; i < ink.length; i++) ink[i] = a[i * 4 + 3] / 255;
+  return {a: ink, w, h, ppu: PPU, x0, y0: y1};
 }
 
 const area = (l: Pt[]) => Math.abs(l.reduce((n, p, i) => n + p[0] * l[(i + 1) % l.length][1] - l[(i + 1) % l.length][0] * p[1], 0)) / 2;

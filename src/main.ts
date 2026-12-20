@@ -2,6 +2,7 @@ import '@fontsource/inter-tight/latin-500.css';
 import '@fontsource/inter-tight/latin-700.css';
 import '@fontsource/sacramento/latin-400.css';
 import './style.css';
+import {drawn} from './breathe';
 import {STOPS, type StopId} from './content';
 import {weave} from './label';
 
@@ -16,19 +17,33 @@ const main = document.querySelector('main')!;
 const nav = document.querySelector('nav')!;
 const notes = new Map<StopId, HTMLElement>();
 
-// Labels are woven one at a time so they never hold up the sewing
+// Labels are woven once the sewing is done, in spare moments, or at once when they are wanted
 const due = new Set<HTMLElement>();
-function paintNext() {
-  const note = [...due].find((n) => n.classList.contains('on')) ?? [...due][0];
-  if (!note) return;
-  due.delete(note);
-  if (note.offsetWidth) weave(note.querySelector('canvas')!, note.offsetWidth, note.offsetHeight);
-  if (due.size) setTimeout(paintNext, 60);
+const spare = window.requestIdleCallback ?? ((f: () => void) => setTimeout(f, 60));
+let weaving = false;
+let busy = false;
+function paint(note: HTMLElement) {
+  if (weaving && due.delete(note) && note.offsetWidth) weave(note.querySelector('canvas')!, note.offsetWidth, note.offsetHeight);
+}
+function paintRest() {
+  if (busy || !weaving || !due.size) return;
+  busy = true;
+  spare(
+    () => {
+      busy = false;
+      for (const note of due) {
+        paint(note);
+        break;
+      }
+      paintRest();
+    },
+    {timeout: 400},
+  );
 }
 const sized = new ResizeObserver((all) => {
-  const idle = !due.size;
   for (const e of all) due.add(e.target as HTMLElement);
-  if (idle) paintNext();
+  for (const note of due) if (note.classList.contains('on')) paint(note);
+  paintRest();
 });
 
 for (const s of STOPS) {
@@ -77,25 +92,35 @@ const root = document.documentElement;
 async function start() {
   // The stage needs this font: fetch both at once
   document.fonts.load('60px Sacramento', 'Hem').catch(() => {});
-  const {createStage, LENGTH, SEAT} = await import('./stage');
+  const [{createStage, LENGTH, SEAT}] = await Promise.all([import('./stage'), drawn()]);
   const stage = await createStage(document.querySelector('canvas')!, calm);
   document.querySelector<HTMLElement>('#track')!.style.height = `${(LENGTH + 1) * 100}vh`;
   root.classList.add('sewn');
+  weaving = true;
   // The first label waits for the name to be written
   const begin = () => root.classList.add('begun');
   if (calm) begin();
   setTimeout(begin, 4400);
   addEventListener('scroll', begin, {once: true, passive: true});
 
-  const room = () => root.scrollHeight - innerHeight;
-  const go = (id: StopId) => scrollTo({top: SEAT[id] * room(), behavior: 'instant'});
-  const at = () => Math.min(1, Math.max(0, scrollY / room()));
+  // Measuring the page is slow, so it is done when it changes and not at every scroll
+  let room = 1;
+  const measure = () => (room = root.scrollHeight - innerHeight);
+  measure();
+  const go = (id: StopId) => scrollTo({top: SEAT[id] * room, behavior: 'instant'});
+  const at = () => Math.min(1, Math.max(0, scrollY / room));
   const onScroll = () => stage.to(at());
   addEventListener('scroll', onScroll, {passive: true});
-  addEventListener('resize', onScroll);
+  addEventListener('resize', () => {
+    measure();
+    onScroll();
+  });
 
   stage.onStop((id) => {
-    for (const [key, note] of notes) note.classList.toggle('on', key === id);
+    for (const [key, note] of notes) {
+      note.classList.toggle('on', key === id);
+      if (key === id) paint(note);
+    }
     if (!id) return;
     let menu = '';
     for (const s of STOPS) {
@@ -109,7 +134,7 @@ async function start() {
     root.dataset.stop = id;
   });
 
-  stage.onRead((id, u) => notes.get(id)!.style.setProperty('--read', u.toFixed(3)));
+  stage.onRead((id, u) => (notes.get(id)!.firstElementChild as HTMLElement).style.setProperty('--read', u.toFixed(3)));
 
   nav.addEventListener('click', (e) => {
     const a = (e.target as Element).closest('a');
@@ -133,4 +158,6 @@ start().catch((e) => {
   document.querySelector<HTMLElement>('#track')!.style.height = '';
   root.classList.remove('sewn');
   root.classList.add('plain');
+  weaving = true;
+  paintRest();
 });

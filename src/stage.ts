@@ -1,9 +1,10 @@
 // The timeline: what is being sewn, and where the camera stands.
 import * as THREE from 'three';
 import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
+import {breathe} from './breathe';
 import type {StopId} from './content';
-import {fold, initFabric, scale, shared} from './fabric';
-import {makeLens} from './lens';
+import {fold, initFabric, scale, shared, weaveMap} from './fabric';
+import {makeLens, ready} from './lens';
 import {HAND, SPOT, makeQuilt, type SpotId, type Work} from './quilt';
 import {makeRoom} from './room';
 import {pchip} from './stitch';
@@ -27,15 +28,15 @@ const spot = (id: SpotId, w: number, h: number, yaw: number, pitch: number, roll
   shot(SPOT[id][0], SPOT[id][1], w, h, yaw, pitch, roll, side);
 
 type Place = Exclude<StopId, 'hem'>;
-const ORDER: Place[] = ['shaw', 'graviton', 'iicpc', 'deans', 'cpi', 'iitgn', 'bloom', 'watchdog', 'hello'];
+const ORDER: Place[] = ['shaw', 'graviton', 'iicpc', 'inter', 'deans', 'iitgn', 'bloom', 'watchdog', 'hello'];
 
 const OPENING = shot(0, -0.1, 26.4, 14.6, 0, -0.2);
 const VIEWS: Record<Place, Shot> = {
   shaw: spot('shaw', 15, 6, -0.22, 0.3, 0.03, 1),
   graviton: shot(SPOT.graviton[0] + 0.65, SPOT.graviton[1], 15.4, 7, 0.14, 0.28, -0.03, 1),
   iicpc: spot('iicpc', 8.4, 8.6, 0.28, 0.26, 0.04, -1),
-  deans: spot('deans', 8.4, 7.4, -0.2, 0.34, -0.05, -1),
-  cpi: spot('cpi', 7.8, 8, 0.24, 0.24, 0.05, -1),
+  inter: spot('inter', 8.4, 8.6, -0.2, 0.3, -0.04, -1),
+  deans: spot('deans', 9, 8, 0.24, 0.26, 0.05, -1),
   iitgn: spot('iitgn', 12.2, 11.4, -0.12, 0.22, 0.02, -1),
   bloom: spot('bloom', 9.8, 9.8, -0.24, 0.26, 0.03, 1),
   watchdog: spot('watchdog', 9.8, 9.8, 0.2, 0.28, -0.04, 1),
@@ -93,6 +94,8 @@ interface Act {
   from: number;
   to: number;
   work: Work;
+  /** How far its patch had landed when it was last moved */
+  land?: number;
 }
 
 export interface Stage {
@@ -106,8 +109,35 @@ export interface Stage {
   onRead(fn: (id: StopId, u: number) => void): void;
 }
 
+/**
+ * three.js builds the shaders that soften the studio light only as it draws with them, which holds the page up.
+ * This asks for them ahead. It leans on private parts of PMREMGenerator: if those change, the light only comes slower.
+ */
+function softeners(pmrem: THREE.PMREMGenerator, like: THREE.WebGLRenderTarget): Promise<unknown> {
+  const own = pmrem as unknown as Record<string, unknown>;
+  const {_renderer: renderer, _boxMesh: box, _cubeCamera: cube} = own as {_renderer?: THREE.WebGLRenderer; _boxMesh?: THREE.Mesh; _cubeCamera?: THREE.CubeCamera};
+  if (!renderer || !box || !cube || typeof own._blur !== 'function' || typeof own._applyPMREM !== 'function' || typeof own._renderCube !== 'function') return Promise.resolve();
+  const found = new Set<THREE.Material>();
+  const target = {texture: {mipmaps: Array.from({length: 9})}, width: 256};
+  try {
+    // Go through the motions without drawing, to see what it would draw with
+    own._sourceTarget = target;
+    own._cubeSize = 256;
+    own._renderCube = (_to: unknown, _lod: number, m: THREE.Material) => found.add(m);
+    (own._blur as (t: unknown, s: number) => void).call(pmrem, target, 0.03);
+    (own._applyPMREM as (t: unknown) => void).call(pmrem, target);
+  } catch {
+    // Then it is built as it is needed
+  }
+  delete own._renderCube;
+  own._sourceTarget = null;
+  const all = new THREE.Group();
+  for (const m of found) all.add(new THREE.Mesh(box.geometry, m));
+  return ready(renderer, like, all, cube.children[0] as THREE.Camera);
+}
+
 export async function createStage(canvas: HTMLCanvasElement, calm: boolean): Promise<Stage> {
-  await document.fonts.load(`60px ${HAND}`, 'Hem');
+  const font = document.fonts.load(`60px ${HAND}`, 'Hem');
 
   const renderer = new THREE.WebGLRenderer({canvas, powerPreference: 'high-performance'});
   // Asking the driver for shader errors makes it stop and wait
@@ -117,14 +147,10 @@ export async function createStage(canvas: HTMLCanvasElement, calm: boolean): Pro
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.autoUpdate = false;
   renderer.shadowMap.type = THREE.PCFShadowMap;
-  initFabric(Math.min(8, renderer.capabilities.getMaxAnisotropy()));
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color('#8d8c89');
-  const pmrem = new THREE.PMREMGenerator(renderer);
-  scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.03).texture;
   scene.environmentIntensity = 0.42;
-  pmrem.dispose();
 
   // Low light from the side picks out every thread
   const sun = new THREE.DirectionalLight('#ffe9c8', 3.3);
@@ -135,11 +161,30 @@ export async function createStage(canvas: HTMLCanvasElement, calm: boolean): Pro
   rim.position.set(30, -20, 14);
   scene.add(sun, sun.target, rim);
 
-  const room = makeRoom(scene, renderer);
+  const camera = new THREE.PerspectiveCamera(32, 1, 0.5, 700);
+  const lens = makeLens(renderer, camera);
 
+  // The graphics card builds its shaders while the sewing goes on here
   const t0 = performance.now();
-  const {works, paths, swing} = makeQuilt(scene);
+  const furnished = makeRoom(scene, renderer);
+  const lit = (async () => {
+    const studio = new RoomEnvironment();
+    const like = new THREE.WebGLRenderTarget(1, 1, {type: THREE.HalfFloatType});
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    await Promise.all([ready(renderer, like, studio, camera), softeners(pmrem, like)]);
+    scene.environment = pmrem.fromScene(studio, 0.03).texture;
+    pmrem.dispose();
+    like.dispose();
+  })();
+  await breathe();
+  initFabric(Math.min(8, renderer.capabilities.getMaxAnisotropy()));
+  await breathe();
+  await font;
+  let early: Promise<unknown> = lit;
+  const {works, paths, swing} = await makeQuilt(scene, () => (early = lit.then(() => lens.compile(scene))));
   const sewn = performance.now() - t0;
+  const room = await furnished;
+  await early;
 
   /* ---------------------------- timeline ---------------------------- */
   const acts: Act[] = [];
@@ -187,23 +232,24 @@ export async function createStage(canvas: HTMLCanvasElement, calm: boolean): Pro
     }
   });
 
-  const camera = new THREE.PerspectiveCamera(32, 1, 0.5, 700);
-  const lens = makeLens(renderer, camera);
   const CH = ['x', 'y', 'd', 'yaw', 'pitch', 'roll', 'ox', 'oy'] as const;
   let sample: (t: number) => Record<(typeof CH)[number], number>;
 
   // Pixels drawn per screen pixel: moving may ease down on slow machines, still stays sharp
   const ratios = {moving: Math.min(devicePixelRatio, 1.75), still: Math.min(devicePixelRatio, 2)};
   let pace: keyof typeof ratios = 'moving';
+  // Asking the window its size can make the page work out its layout, so it is asked once
+  let W = innerWidth;
+  let H = innerHeight;
   function sharpen() {
     const ratio = ratios[pace];
     renderer.setPixelRatio(ratio);
-    renderer.setSize(innerWidth, innerHeight, false);
-    lens.size(innerWidth * ratio, innerHeight * ratio);
+    renderer.setSize(W, H, false);
+    lens.size(W * ratio, H * ratio);
   }
   function resize() {
-    const W = innerWidth;
-    const H = innerHeight;
+    W = innerWidth;
+    H = innerHeight;
     sharpen();
     camera.aspect = W / H;
     camera.updateProjectionMatrix();
@@ -242,7 +288,7 @@ export async function createStage(canvas: HTMLCanvasElement, calm: boolean): Pro
   let press = 0;
   if (!calm && matchMedia('(hover: hover)').matches)
     addEventListener('pointermove', (e) => {
-      mouse.set((e.clientX / innerWidth) * 2 - 1, 1 - (e.clientY / innerHeight) * 2);
+      mouse.set((e.clientX / W) * 2 - 1, 1 - (e.clientY / H) * 2);
       pointed = true;
       press = 0.34;
     });
@@ -303,16 +349,18 @@ export async function createStage(canvas: HTMLCanvasElement, calm: boolean): Pro
       const len = a.to - a.from;
       const p = clamp((now - a.from) / len, 0, 1);
       a.work.stitches.prog.value = p;
-      if (a.work.patch) {
-        // The patch lands while the thread is still on its way
-        const land = clamp((now - a.from + len * 0.55) / (len * 0.6), 0, 1);
+      // The patch lands while the thread is still on its way
+      const land = a.work.patch ? clamp((now - a.from + len * 0.55) / (len * 0.6), 0, 1) : 0;
+      if (a.work.patch && land !== a.land) {
+        a.land = land;
         const e = 1 - (1 - land) ** 3;
         const {pivot, shadow, tilt} = a.work.patch;
         a.work.group.visible = shadow.visible = land > 0;
         a.work.group.position.set(pivot.x + (1 - e) * 2 * tilt, pivot.y + (1 - e) * 3, (1 - e) * 13);
         a.work.group.rotation.set((1 - e) * 0.9, (1 - e) * 0.7 * tilt, (1 - e) * 0.5 * tilt);
+        a.work.group.updateMatrixWorld();
         (shadow.material as THREE.MeshBasicMaterial).opacity = 0.75 * e ** 4;
-      } else a.work.group.visible = p > 0;
+      } else if (!a.work.patch) a.work.group.visible = p > 0;
       if (p > 0) {
         sewing = a.work;
         done = p;
@@ -348,7 +396,7 @@ export async function createStage(canvas: HTMLCanvasElement, calm: boolean): Pro
     if (low > -3) camera.position.addScaledVector(room.up, low > 3 ? low : (low + 3) ** 2 / 12);
     camera.up.set(Math.sin(c.roll), Math.cos(c.roll), 0);
     camera.lookAt(look);
-    camera.setViewOffset(innerWidth, innerHeight, c.ox * innerWidth, c.oy * innerHeight, innerWidth, innerHeight);
+    camera.setViewOffset(W, H, c.ox * W, c.oy * H, W, H);
     camera.updateMatrixWorld();
     lens.uniforms.uFocus.value = d;
     // Stepping back at the end, the whole bag is sharp
@@ -369,6 +417,8 @@ export async function createStage(canvas: HTMLCanvasElement, calm: boolean): Pro
     // The light climbs as the bag comes into view, so its shadow falls short
     const up = smoothstep(now, 0.93, 0.985);
     sun.position.set(look.x - lerp(26, 22, up), look.y + lerp(24, 44, up), lerp(21, 32, up));
+    sun.target.updateMatrixWorld();
+    sun.updateMatrixWorld();
     if (Math.abs(sun.shadow.camera.top - reach) > reach * 0.04) {
       Object.assign(sun.shadow.camera, {left: -reach, right: reach, top: reach, bottom: -reach, near: 1, far: 150});
       sun.shadow.camera.updateProjectionMatrix();
@@ -376,7 +426,7 @@ export async function createStage(canvas: HTMLCanvasElement, calm: boolean): Pro
       sun.shadow.bias = -0.0004;
     }
 
-    scale.screen = (innerHeight * ratios[pace]) / (2 * d * Math.tan(degToRad(camera.fov / 2)));
+    scale.screen = (H * ratios[pace]) / (2 * d * Math.tan(degToRad(camera.fov / 2)));
     scale.shadow = 1024 / reach;
     // Shadows keep up at half rate, at half the price, or less where even that is too much
     renderer.shadowMap.needsUpdate = beat++ % shadowsEvery === 0;
@@ -395,11 +445,41 @@ export async function createStage(canvas: HTMLCanvasElement, calm: boolean): Pro
   }
 
   /* -------------- loop, with the resolution eased down on slow machines -------------- */
-  // Let the driver build its shaders without freezing the page
-  await lens.compile(scene);
-  let last = performance.now();
   let drawn = {};
+  // Nearly everything here stays where it is put. What moves says so itself
+  scene.updateMatrixWorld(true);
+  scene.matrixWorldAutoUpdate = false;
+  await lens.compile(scene);
+  // Hand it all over to the graphics card now, not when each piece first comes into view
+  const prints = new Set<THREE.Texture>();
+  scene.traverse((o) => {
+    const map = o instanceof THREE.Mesh && (o.material as THREE.MeshStandardMaterial).map;
+    if (map) prints.add(map);
+  });
+  prints.add(weaveMap());
+  for (const map of prints) {
+    if (!map.isRenderTargetTexture) renderer.initTexture(map);
+    await breathe();
+  }
+  // The closing view has everything in it. It is drawn once behind the curtain, then all starts over
+  goal = now = intro = 1;
+  frame(0);
+  lens.blank();
+  goal = beat = 0;
+  now = -1;
+  intro = calm ? 1 : 0;
+  readTo = 9;
+  stop = undefined;
+  tip.set(...works.name.last, 0);
+  await breathe();
+  let last = performance.now();
+  let checked = 0;
   renderer.setAnimationLoop((t) => {
+    // Phones can settle on their width late and never say so, which would leave the picture stretched
+    if (t - checked > 500) {
+      checked = t;
+      if (innerWidth !== W || innerHeight !== H) dispatchEvent(new Event('resize'));
+    }
     const raw = t - last;
     last = t;
     frame(clamp(raw / 1000, 0, 0.05));

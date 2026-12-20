@@ -4,6 +4,7 @@ import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js'
 import {FLOOR, FOOT, LEAN} from './bag';
 import {OVERLAY} from './fabric';
 import {fuse} from './fuse';
+import {ready} from './lens';
 
 /** The wall, behind the bag's foot */
 const WALL = -34;
@@ -21,7 +22,7 @@ float vn(vec2 p){
 float fbm(vec2 p){ float s = 0., a = .5; for (int i = 0; i < 5; i++) { s += a*vn(p); p = p*2.03 + 17.3; a *= .5; } return s; }`;
 
 /** Draws a texture once, on the graphics card. `body` sets `vec3 col` (linear) from `vec2 p`, in world units. */
-function bake(renderer: THREE.WebGLRenderer, px: [number, number], size: [number, number], body: string): THREE.Texture {
+async function bake(renderer: THREE.WebGLRenderer, px: [number, number], size: [number, number], body: string): Promise<THREE.Texture> {
   const target = new THREE.WebGLRenderTarget(px[0], px[1], {generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, depthBuffer: false});
   const t = target.texture;
   t.colorSpace = THREE.SRGBColorSpace;
@@ -34,8 +35,10 @@ function bake(renderer: THREE.WebGLRenderer, px: [number, number], size: [number
   });
   const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), mat);
   quad.frustumCulled = false;
+  const eye = new THREE.Camera();
+  await ready(renderer, target, quad, eye);
   renderer.setRenderTarget(target);
-  renderer.render(quad, new THREE.Camera());
+  renderer.render(quad, eye);
   renderer.setRenderTarget(null);
   mat.dispose();
   quad.geometry.dispose();
@@ -248,7 +251,7 @@ function gameboy(): THREE.Group {
 }
 
 /** Adds the room, and returns how high a point stands above the desk. */
-export function makeRoom(scene: THREE.Scene, renderer: THREE.WebGLRenderer) {
+export async function makeRoom(scene: THREE.Scene, renderer: THREE.WebGLRenderer) {
   // The bag keeps its own upright axes and the room tilts instead: so it leans
   const room = new THREE.Group();
   room.position.set(0, FLOOR, FOOT);
@@ -264,8 +267,9 @@ export function makeRoom(scene: THREE.Scene, renderer: THREE.WebGLRenderer) {
     vec2 cell = floor(p*.55), at = fract(p*.55) - .5 - (vec2(h2(cell), h2(cell + 7.)) - .5)*.7;
     col *= 1. - .4*step(.93, h2(cell + 31.))*(1. - smoothstep(.05, .16, length(at)));
     ${seams}`;
-  const slab = bake(renderer, [2048, 1024], [210, 118], cement('vec3(.43, .425, .415)', 'vec3(.30, .297, .29)', ''));
-  const concrete = bake(renderer, [2048, 1024], [240, 120], cement('vec3(.53, .525, .515)', 'vec3(.37, .367, .36)', `
+  const [slab, concrete] = await Promise.all([
+    bake(renderer, [2048, 1024], [210, 118], cement('vec3(.43, .425, .415)', 'vec3(.30, .297, .29)', '')),
+    bake(renderer, [2048, 1024], [240, 120], cement('vec3(.53, .525, .515)', 'vec3(.37, .367, .36)', `
     // A seam between panels, and the holes the moulds were tied through
     vec2 panel = vec2(120., 120.), q = mod(p + vec2(60., 0.), panel);
     float seam = min(min(q.x, panel.x - q.x), min(q.y, panel.y - q.y));
@@ -274,7 +278,8 @@ export function makeRoom(scene: THREE.Scene, renderer: THREE.WebGLRenderer) {
     vec2 hole = abs(q - panel*.5) - 36.;
     float e = length(hole);
     col *= 1. - .5*(1. - smoothstep(1.45, 1.75, e));
-    col *= 1. + .05*smoothstep(1.7, 1.95, e)*(1. - smoothstep(1.95, 2.5, e));`));
+    col *= 1. + .05*smoothstep(1.7, 1.95, e)*(1. - smoothstep(1.95, 2.5, e));`)),
+  ]);
 
   // Desk: the top rolls over its front edge. Seen from below there is nothing
   const R = 0.5;

@@ -139,35 +139,41 @@ function weaveTexture(aniso: number): THREE.DataTexture {
     return s - Math.floor(s);
   };
   const H = new Float32Array(N * N);
-  for (let y = 0; y < N; y++)
+  // Along one yarn, and across it, everything but the fibres repeats
+  const turn = Array.from({length: cell}, (_, k) => (k / cell) * 2 - 1);
+  const arch = turn.map((l) => 0.35 + 0.65 * Math.cos(l * 1.25));
+  const fat = Array.from({length: 99 + YARNS}, (_, n) => 0.9 + rnd(n, 3) * 0.16);
+  for (let y = 0; y < N; y++) {
+    const j = Math.floor(y / cell);
     for (let x = 0; x < N; x++) {
       const i = Math.floor(x / cell);
-      const j = Math.floor(y / cell);
       const warp = (i + j) % 2 === 0;
-      const fx = (x / cell - i) * 2 - 1;
-      const fy = (y / cell - j) * 2 - 1;
-      const [a, l, n] = warp ? [fx, fy, i] : [fy, fx, j + 99];
-      const fat = 0.9 + rnd(n, 3) * 0.16;
-      const round = Math.sqrt(Math.max(0, 1 - (a / fat) ** 2));
-      const arch = Math.cos(l * 1.25);
+      const n = warp ? i : j + 99;
+      const a = turn[(warp ? x : y) % cell];
+      const edge = 1 - (a / fat[n]) ** 2;
+      if (edge <= 0) continue;
+      const round = Math.sqrt(edge);
       // Twisted fibres running along each yarn
       const along = (warp ? y : x) / cell;
       const fibre = Math.sin((along * 3 + a * 1.1) * Math.PI * 2 + n) * 0.06 + (rnd(x, y) - 0.5) * 0.09;
-      H[y * N + x] = Math.max(0, round * (0.35 + 0.65 * arch) + fibre * round);
+      H[y * N + x] = Math.max(0, round * arch[(warp ? y : x) % cell] + fibre * round);
     }
+  }
   const data = new Uint8Array(N * N * 4);
-  const at = (x: number, y: number) => H[((y + N) % N) * N + ((x + N) % N)];
-  for (let y = 0; y < N; y++)
-    for (let x = 0; x < N; x++) {
-      const nx = (at(x - 1, y) - at(x + 1, y)) * 3.2;
-      const ny = (at(x, y - 1) - at(x, y + 1)) * 3.2;
-      const l = Math.hypot(nx, ny, 1);
-      const k = (y * N + x) * 4;
+  for (let y = 0, k = 0; y < N; y++) {
+    const here = y * N;
+    const up = ((y + N - 1) % N) * N;
+    const down = ((y + 1) % N) * N;
+    for (let x = 0; x < N; x++, k += 4) {
+      const nx = (H[here + ((x + N - 1) % N)] - H[here + ((x + 1) % N)]) * 3.2;
+      const ny = (H[up + x] - H[down + x]) * 3.2;
+      const l = Math.sqrt(nx * nx + ny * ny + 1);
       data[k] = ((nx / l) * 0.5 + 0.5) * 255;
       data[k + 1] = ((ny / l) * 0.5 + 0.5) * 255;
       data[k + 2] = ((1 / l) * 0.5 + 0.5) * 255;
-      data[k + 3] = Math.min(1, at(x, y)) * 255;
+      data[k + 3] = Math.min(1, H[here + x]) * 255;
     }
+  }
   const t = new THREE.DataTexture(data, N, N);
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
   t.magFilter = THREE.LinearFilter;

@@ -1,5 +1,6 @@
 // What is sewn on the bag, and where. World units: the bag is 48 wide and 73.5 tall.
 import * as THREE from 'three';
+import {breathe} from './breathe';
 import {ACCENT, ZIPS, arch, makeBag, rim} from './bag';
 import {BODY, LID, POCKET, cloth, shade, threads, type Box, type Stitch, type Threads} from './fabric';
 import {
@@ -358,6 +359,61 @@ function dog(x: number, y: number): Layer[] {
   ];
 }
 
+/** Plain capitals as pen lines, 1 high: [width, strokes]. Only the letters that are needed. */
+const CAPS: Record<string, [number, Pt[][]]> = {
+  I: [0, [[[0, 0], [0, 1]]]],
+  N: [0.62, [[[0, 0], [0, 1], [0.62, 0], [0.62, 1]]]],
+  T: [0.6, [[[0, 1], [0.6, 1]], [[0.3, 1], [0.3, 0]]]],
+  E: [0.48, [[[0.48, 1], [0, 1], [0, 0], [0.48, 0]], [[0, 0.52], [0.42, 0.52]]]],
+  R: [0.55, [[[0, 0], [0, 1], [0.3, 1], [0.48, 0.94], [0.55, 0.75], [0.48, 0.56], [0.3, 0.5], [0, 0.5]], [[0.28, 0.5], [0.56, 0]]]],
+  ' ': [0.12, []],
+};
+/** A line of capitals `size` high, centred on (x, y), in satin stitch `width` wide. */
+function capitals(text: string, x: number, y: number, size: number, width: number): Seg[] {
+  const gap = 0.36;
+  const wide = [...text].reduce((w, l) => w + CAPS[l][0] + gap, -gap);
+  let at = x - (wide * size) / 2;
+  return [...text].flatMap((l) => {
+    const [w, strokes] = CAPS[l];
+    const segs = strokes.flatMap((s) => across(s.map(([a, b]): Pt => [at + a * size, y + (b - 0.5) * size]), 0.036, width, false, 0.15));
+    at += (w + gap) * size;
+    return segs;
+  });
+}
+
+/** A silver medal. On it, two blocks that only join up from where you stand, as in the game that won it. */
+function medal(x: number, y: number): Layer[] {
+  const ribbon = (k: number, color: string, half: number, r: number): Layer => ({
+    ...line([[k * 1.75, 3.05], [k * 0.3, 0.9]], x, y, color, half),
+    r,
+  });
+  const disc = ellipse(0, 0.55, 1.7, 1.7);
+  const [cx, cy, s] = [0, 0.55, 0.92];
+  // The three faces of a cube seen corner on
+  const face = (n: number) => {
+    const p = (a: number) => [cx + Math.cos(a) * s, cy + Math.sin(a) * s];
+    const a = -Math.PI / 2 + (n * 2 * Math.PI) / 3;
+    return poly(cx, cy, ...p(a - Math.PI / 3), ...p(a), ...p(a + Math.PI / 3));
+  };
+  return [
+    ribbon(-1, C.cream, 1.15, 0.036),
+    ribbon(-1, C.gold, 0.4, 0.036),
+    ribbon(1, C.cream, 1.15, 0.036),
+    ribbon(1, C.gold, 0.4, 0.036),
+    {
+      ...satin(disc, x, y, '', 0.78, 0.045),
+      // Lit from the upper left
+      color: ([a, b, c, d]) => ['#f7f6f4', '#dedde0', '#c3c3c9', '#a9a9b2'][
+        Math.min(3, Math.max(0, Math.round(1.4 + ((a + c) / 2 - x) * 0.6 - ((b + d) / 2 - y + 0.55) * 0.6 + 0.3 * Math.sin(a * 91 + b * 57))))
+      ],
+    },
+    edged(disc, x, y, '#8b8b95', 0.2),
+    satin(face(0), x, y, '#fdfcf8', 0),
+    satin(face(1), x, y, '#6d6e7a', 0.9),
+    satin(face(2), x, y, '#94959f', -0.9),
+  ];
+}
+
 /** Printed letters in satin stitch. `mid` is the point of the drawing that lands on (x, y); k is its scale. */
 function lettering(paths: string[], mid: Pt, x: number, y: number, k: number, pitch = 0.034): Seg[] {
   return paths.flatMap((d) => {
@@ -567,27 +623,30 @@ const band: Paint = (c, w, h) => {
 
 /* ---------------------------------- quilt ---------------------------------- */
 
-export type SpotId = 'shaw' | 'graviton' | 'iicpc' | 'deans' | 'cpi' | 'iitgn' | 'bloom' | 'watchdog';
+export type SpotId = 'shaw' | 'graviton' | 'iicpc' | 'inter' | 'deans' | 'iitgn' | 'bloom' | 'watchdog';
 export type WorkId = SpotId | 'name' | 'hello' | 'hem';
 
 export const SPOT: Record<SpotId, Pt> = {
   shaw: [-9.4, -12.4],
   graviton: [9.2, -12.8],
   iicpc: [14.3, -27.9],
-  deans: [6.1, -28.9],
-  cpi: [-2, -26.8],
-  iitgn: [-11.5, -28.3],
+  inter: [5.7, -29.1],
+  deans: [-2.9, -26.7],
+  iitgn: [-12.6, -28.4],
   bloom: [-13.2, -46.4],
   watchdog: [-3.4, -46.4],
 };
 
-export function makeQuilt(scene: THREE.Scene) {
+/** Sews everything, a piece at a time. `begun` is called once there is some of each material in the scene. */
+export async function makeQuilt(scene: THREE.Scene, begun: () => void) {
   scene.add(
     panel(BODY, '#25272c', flash, [ZIPS.lid, ZIPS.pocket], [LID, POCKET]),
     panel(LID, '#292b30', () => {}),
     panel(POCKET, '#2b2d33', band),
   );
+  await breathe();
   const bag = makeBag(scene);
+  await breathe();
 
   // Bound edges on the raised parts, and tonal stitching inside them
   const tonal = new THREE.Color('#43474f');
@@ -596,6 +655,8 @@ export function makeQuilt(scene: THREE.Scene) {
       ...[LID, POCKET].flatMap((b) => across(rim(b, 0.1), 0.15, 0.4, true, 0)).map((seg) => ({seg, r: 0.07, high: 0.12})),
       ...[...[LID, POCKET].map((b) => rim(b, 1.5)), ...BAND.map((x, i): Pt[] => [[x + (i ? -0.3 : 0.3), -19], [x + (i ? -0.3 : 0.3), -54]])]
         .flatMap((l) => running(l, 0.42, 0.2))
+        // Nothing lumpy under the patches that lie on the webbing
+        .filter(([x, y]) => !([[SPOT.deans, 2.8], [SPOT.watchdog, 4]] as const).some(([[a, b], h]) => Math.abs(x - a) < 3.6 && Math.abs(y - b) < h))
         .map((seg) => ({seg, r: 0.045, high: 0.08})),
     ].map((s) => ({...s, color: tonal, lift: 0})),
     {detail: [5, 4]},
@@ -613,6 +674,8 @@ export function makeQuilt(scene: THREE.Scene) {
     {metal: 0.9, detail: [3, 4]},
   );
   scene.add(trim.mesh, teeth.mesh);
+  begun();
+  await breathe();
 
   const zari: Spin = {metal: 0.55, detail: [8, 6]};
   const cotton: Spin = {metal: 0.2, soft: 0.03, pen: true, detail: [8, 6]};
@@ -623,44 +686,54 @@ export function makeQuilt(scene: THREE.Scene) {
   const tile = (id: SpotId, rot: number, color: string, edge: string, layers: (x: number, y: number) => Layer[]) =>
     patch({at: SPOT[id], w: 8.6, h: 8.6, rot, shape: square(8.6, 8.6, 0.7), color, edge, layers});
 
+  const piece = async (sew: () => Work) => {
+    const w = sew();
+    await breathe();
+    return w;
+  };
   const works: Record<WorkId, Work> = {
-    name: work(sewName(), cotton),
-    shaw: label('shaw', 14, 4.6, 0.045, C.cream, '#7c1230', (x, y) => shawLogo(x, y, 11.8)),
-    graviton: label('graviton', 13.4, 5.8, -0.05, C.marigold, '#2b7f93', (x, y) => [
+    name: await piece(() => work(sewName(), cotton)),
+    shaw: await piece(() => label('shaw', 14, 4.6, 0.045, C.cream, '#7c1230', (x, y) => shawLogo(x, y, 11.8))),
+    graviton: await piece(() => label('graviton', 13.4, 5.8, -0.05, C.marigold, '#2b7f93', (x, y) => [
       ...gravitonLogo(x - 4.15, y, 1.75),
       {segs: lettering(GRAVITON, [366, 98], x + 1.85, y, 0.0196, 0.03), color: '#1a1d22', r: 0.023, high: 0.06, flat: true},
-    ]),
-    iicpc: patch({
+    ])),
+    iicpc: await piece(() => patch({
       at: SPOT.iicpc, w: 7.8, h: 7.8, rot: 0.06, round: true, shape: ellipse(0, 0, 3.9, 3.9), color: '#f7eedb', edge: '#c22c46',
       layers: (x, y) => [
         ...iicpcLogo(x, y + 0.65, 3.1),
         {segs: cursive('Regionalist', {x: x + 0.05, y: y - 2.45, width: 3.5}), color: '#b3243c', r: 0.024, high: 0.06, flat: true},
       ],
-    }),
-    deans: patch({
-      at: SPOT.deans, w: 7.2, h: 5.6, rot: -0.07, shape: ticket(7.2, 5.6), color: C.cream, edge: '#2f6b46',
+    })),
+    inter: await piece(() => patch({
+      at: SPOT.inter, w: 7.8, h: 7.8, rot: -0.07, round: true, shape: ellipse(0, 0, 3.9, 3.9), color: C.maroon, edge: '#c9c8cc',
       layers: (x, y) => [
-        {segs: cursive('Dean’s List', {x, y: y - 0.1, width: 5.4}), color: '#2f6b46', r: 0.028, high: 0.07},
-        line(curve([[-2.2, -1.35], [-0.8, -1.05], [0.6, -1.45], [2.2, -1.1]]), x, y, '#c8382c', 0.1),
-        ...[-1, 1].flatMap((k) =>
-          [0, 1, 2].map((i) => satin(ellipse(k * (0.45 + i * 0.5), -1.75 + i * 0.1, 0.3, 0.13, k * -0.6), x, y, '#5f9a58', k * 0.9)),
-        ),
+        ...medal(x, y + 0.2),
+        {segs: capitals('INTER IIT', x, y - 2.55, 0.52, 0.12), color: C.cream, r: 0.026, high: 0.07, flat: true},
       ],
-    }),
-    cpi: patch({
-      at: SPOT.cpi, w: 6.6, h: 6.6, rot: 0.1, round: true, shape: ellipse(0, 0, 3.3, 3.3), color: C.maroon, edge: C.cream,
+    })),
+    deans: await piece(() => patch({
+      at: SPOT.deans, w: 8, h: 6.4, rot: 0.06, shape: ticket(8, 6.4), color: C.cream, edge: '#2f6b46',
       layers: (x, y) => [
-        {segs: cursive('9.34', {x: x - 0.1, y: y - 0.55, width: 4.3}), color: C.gold, r: 0.036, high: 0.1},
-        {segs: cursive('out of ten', {x, y: y - 1.85, width: 2.6}), color: C.cream, r: 0.02, high: 0.05},
+        {segs: cursive('Dean’s List', {x, y: y + 0.65, width: 5.6}), color: '#2f6b46', r: 0.028, high: 0.07},
+        {segs: cursive('9.34', {x, y: y - 1.75, width: 2.9}), color: '#a3203c', r: 0.03, high: 0.08},
+        // A sprig on each side of the number
+        ...[-1, 1].flatMap((k): Layer[] => [
+          line(curve([[k * 1.95, -2.05], [k * 2.45, -1.4], [k * 2.5, -0.6]]), x, y, '#2f6b46', 0.07),
+          ...[0, 1, 2].flatMap((i) => [
+            satin(ellipse(k * (2.5 + i * 0.1), 1.75 - i * 0.5, 0.3, 0.12, k * -0.5), x, y, '#5f9a58', k * 0.9),
+            satin(ellipse(k * (1.95 + i * 0.12), 1.45 - i * 0.45, 0.26, 0.11, k * 1), x, y, '#5f9a58', k * -0.9),
+          ]),
+        ].map((l) => ({...l, flat: true}))),
       ],
-    }),
-    iitgn: patch({
-      at: SPOT.iitgn, w: 11.2, h: 11.2, rot: 0.02, round: true, shape: ellipse(0, 0, 5.6, 5.6), color: '#fbf5e6', edge: '#1287c4', bare: true, fine: 0.5,
-      layers: (x, y) => seal(x, y, 5.6),
-    }),
-    bloom: tile('bloom', -0.05, '#1e4a45', C.gold, flower),
-    watchdog: tile('watchdog', 0.05, '#d8a13a', '#7c1230', dog),
-    hello: work(sewHello(), cotton),
+    })),
+    iitgn: await piece(() => patch({
+      at: SPOT.iitgn, w: 9.4, h: 9.4, rot: 0.02, round: true, shape: ellipse(0, 0, 4.7, 4.7), color: '#fbf5e6', edge: '#1287c4', bare: true, fine: 0.5,
+      layers: (x, y) => seal(x, y, 4.7),
+    })),
+    bloom: await piece(() => tile('bloom', -0.05, '#1e4a45', C.gold, flower)),
+    watchdog: await piece(() => tile('watchdog', 0.05, '#d8a13a', '#7c1230', dog)),
+    hello: await piece(() => work(sewHello(), cotton)),
     hem: work(
       [
         {
@@ -694,10 +767,10 @@ export function makeQuilt(scene: THREE.Scene) {
     shaw: via('name', 'shaw', [13.3, -5.6], [12.2, -6.35], [9.6, -6.45], [4, -6.4], [-3, -6.4], [-11, -6.8], [-18, -8], [-18.4, -11]),
     graviton: via('shaw', 'graviton', [-1.4, -14.6], [0.4, -15.4], [0.7, -11.6]),
     iicpc: via('graviton', 'iicpc', [16.9, -14.4], [17, -17], [17, -20], [16, -23]),
-    deans: via('iicpc', 'deans', [14, -33.6], [11, -34], [9.9, -32.2]),
-    cpi: via('deans', 'cpi', [5, -33.4], [2.4, -33.2], [1, -30.8]),
-    iitgn: via('cpi', 'iitgn', [-2.2, -31.8], [-3.8, -33.5], [-5.8, -32.4]),
-    bloom: via('iitgn', 'bloom', [-6.2, -34], [-5.8, -37.2], [-7.2, -40.4], [-9.6, -41.8]),
+    inter: via('iicpc', 'inter', [14, -33.6], [11.4, -34.2], [9.4, -32.6]),
+    deans: via('inter', 'deans', [4.6, -33.9], [1.8, -33.6], [-0.6, -31]),
+    iitgn: via('deans', 'iitgn', [-3.4, -31.4], [-5, -33.2], [-7.8, -32.2]),
+    bloom: via('iitgn', 'bloom', [-7.6, -34], [-6, -37.2], [-7.2, -40.4], [-9.6, -41.8]),
     watchdog: via('bloom', 'watchdog', [-10, -51.2], [-8.2, -51], [-8.3, -47.6]),
     hello: via('watchdog', 'hello', [1.6, -43.4], [3, -42.5], [4.7, -42.6]),
     hem: via('hello', 'hem', [17.5, -50], [18, -51.2]),

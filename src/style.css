@@ -83,15 +83,16 @@ html:not(.sewn, .plain) :is(main, header) { visibility: hidden; }
 .sewn .note.on .label > i:nth-of-type(2) { transition-delay: 0.74s; }
 .sewn .note.on .label > i:nth-of-type(3) { transition-delay: 0.88s; }
 .sewn .note.on .label > i:nth-of-type(4) { transition-delay: 1.02s; }
-/* The label drifts up a little as it is scrolled past */
+/* The label drifts up a little as it is scrolled past. Only the label itself needs to know */
+@property --read { syntax: '<number>'; inherits: false; initial-value: 0; }
 .sewn .note > * { transform: translateY(calc(var(--read, 0) * -0.9rem)) rotate(calc(var(--read, 0) * 0.35deg)); }
-.sewn :is(#iicpc, #deans, #cpi, #iitgn) { right: auto; left: var(--edge); }
-.sewn :is(#shaw, #graviton, #iicpc, #deans, #cpi) { width: min(22rem, 32vw); }
+.sewn :is(#iicpc, #inter, #deans, #iitgn) { right: auto; left: var(--edge); }
+.sewn :is(#shaw, #graviton, #iicpc, #inter, #deans) { width: min(22rem, 32vw); }
 .sewn #hem { top: auto; bottom: 7vh; right: auto; left: var(--edge); width: 20rem; }
 .sewn:not(.begun) #hem { opacity: 0; transform: perspective(60rem) translate3d(0, -5rem, 14rem) rotateX(34deg) rotate(5deg); }
 /* Where the cloth already says it, the heading is only for screen readers */
-.sewn :is(h1, :is(#shaw, #graviton, #iicpc, #deans, #cpi, #hello) h2) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); margin: 0; }
-.sewn :is(#hem, #shaw, #graviton, #iicpc, #deans, #cpi, #hello) p:first-of-type { margin: 0; font-weight: 700; font-size: 1.36rem; line-height: 1.25; letter-spacing: -0.025em; }
+.sewn :is(h1, :is(#shaw, #graviton, #iicpc, #inter, #deans, #hello) h2) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); margin: 0; }
+.sewn :is(#hem, #shaw, #graviton, #iicpc, #inter, #deans, #hello) p:first-of-type { margin: 0; font-weight: 700; font-size: 1.36rem; line-height: 1.25; letter-spacing: -0.025em; }
 /* The table is light, so the menu goes dark */
 [data-stop='hello'] header { --thread: #a3243f; color: #3a0d1c; }
 [data-stop='hello'] nav { text-shadow: none; }
@@ -103,7 +104,7 @@ html:not(.sewn, .plain) :is(main, header) { visibility: hidden; }
   nav { gap: clamp(0.6rem, 3.4vw, 1rem); font-size: clamp(0.8rem, 3.8vw, 0.95rem); }
   .sewn .note { inset: auto 1rem calc(9svh + env(safe-area-inset-bottom)) !important; width: auto !important; font-size: 1.05rem; line-height: 1.4; }
   /* The short labels sit closer to the work */
-  .sewn :is(#hem, #shaw, #graviton, #iicpc, #deans, #cpi) { bottom: calc(17svh + env(safe-area-inset-bottom)) !important; }
+  .sewn :is(#hem, #shaw, #graviton, #iicpc, #inter, #deans) { bottom: calc(17svh + env(safe-area-inset-bottom)) !important; }
   .page { padding: 1.7rem 1.8rem 1.6rem; }
   .sewn .page { max-height: 52svh; overflow-y: auto; }
   .sewn .note p:first-of-type { font-size: 1.2rem !important; }

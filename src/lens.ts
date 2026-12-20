@@ -6,6 +6,14 @@ import {shared} from './fabric';
 // That is all the blur needs, and far cheaper than handing over the depth buffer.
 THREE.ShaderChunk.opaque_fragment += '\n#ifdef OPAQUE\ngl_FragColor.a = gl_FragCoord.w;\n#endif';
 
+/** Builds every shader `scene` needs to be drawn into `target`, without holding the page up. */
+export function ready(renderer: THREE.WebGLRenderer, target: THREE.WebGLRenderTarget | null, scene: THREE.Object3D, camera: THREE.Camera, within?: THREE.Scene): Promise<unknown> {
+  renderer.setRenderTarget(target);
+  const done = renderer.compileAsync(scene, camera, within);
+  renderer.setRenderTarget(null);
+  return done;
+}
+
 /** The blur is measured in squares this many pixels wide. */
 const SQUARE = 8;
 const BLUR = /* glsl */ `
@@ -93,6 +101,8 @@ export function makeLens(renderer: THREE.WebGLRenderer, camera: THREE.Perspectiv
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`);
+  // Stand-ins for the plain shadow materials three.js keeps to itself
+  const shadowy = [THREE.BackSide, THREE.DoubleSide].map((side) => new THREE.MeshDepthMaterial({side}));
   const flat = new THREE.Scene();
   const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), mat);
   quad.frustumCulled = false;
@@ -111,18 +121,31 @@ export function makeLens(renderer: THREE.WebGLRenderer, camera: THREE.Perspectiv
       uniforms.uPx.value.set(1 / w, 1 / h);
       uniforms.uMax.value = Math.min(22, h * 0.013);
     },
-    /** Builds every shader without blocking. They differ by where they draw, so the target must be set. */
+    /** Builds every shader without blocking. They differ by where they draw, so each needs its own target. */
     compile(scene: THREE.Scene) {
-      renderer.setRenderTarget(target);
-      const drawn = renderer.compileAsync(scene, camera);
-      renderer.setRenderTarget(most);
-      const small = [measure, widen].map((m) => {
+      const using = (m: THREE.ShaderMaterial, to: THREE.WebGLRenderTarget | null) => {
         quad.material = m;
-        return renderer.compileAsync(flat, camera);
+        return ready(renderer, to, flat, camera);
+      };
+      // Those that draw shadows are never found in the scene itself
+      const casters = new THREE.Group();
+      const seen = new Set<string>();
+      scene.traverse((o) => {
+        if (!(o instanceof THREE.Mesh) || !o.castShadow) return;
+        const m = o.customDepthMaterial ?? (o.material.side === THREE.DoubleSide ? shadowy[1] : shadowy[0]);
+        const key = `${m.uuid} ${Object.keys(o.geometry.attributes)}`;
+        if (seen.has(key)) return;
+        seen.add(key);
+        const stand = new THREE.Mesh(o.geometry, m);
+        stand.receiveShadow = o.receiveShadow;
+        casters.add(stand);
       });
-      quad.material = mat;
-      renderer.setRenderTarget(null);
-      return Promise.all([drawn, ...small, renderer.compileAsync(flat, camera)]);
+      return Promise.all([ready(renderer, target, scene, camera), ready(renderer, most, casters, camera, scene), using(measure, most), using(widen, most), using(mat, null)]);
+    },
+    /** Covers the screen with the dark that the picture fades in from */
+    blank() {
+      uniforms.uFade.value = 0;
+      pass(mat, null);
     },
     render(scene: THREE.Scene) {
       const blur = uniforms.uOpen.value > 0.2501;
