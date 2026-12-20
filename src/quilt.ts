@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import {breathe} from './breathe';
 import {ACCENT, ZIPS, arch, makeBag, rim} from './bag';
-import {BODY, LID, POCKET, cloth, shade, threads, type Box, type Stitch, type Threads} from './fabric';
+import {BODY, LID, POCKET, cloth, fold, shade, threads, type Box, type Stitch, type Threads} from './fabric';
 import {
   GRAVITON, IICPC_DOTS, IICPC_LINES, PETAL, PETAL_DOT, POLES, RINGS, SEAL, SHAW, SHAW_BOX, SHAW_RULES, STARS,
 } from './logos';
@@ -27,7 +27,7 @@ export interface Work {
   group: THREE.Group;
   stitches: Threads;
   /** Patches drop in from above before they are sewn */
-  patch?: {pivot: THREE.Vector3; shadow: THREE.Mesh; tilt: number; w: number; h: number; round?: boolean};
+  patch?: {pivot: THREE.Vector3; shadow: THREE.Mesh; tilt: number; w: number; h: number; round?: boolean; rim: THREE.Vector3[]};
   at(p: number): {x: number; y: number};
   first: Pt;
   last: Pt;
@@ -242,7 +242,18 @@ function patch(o: {
   w.group.clear();
   w.group.position.copy(pivot);
   w.group.add(held);
-  w.patch = {pivot, shadow, tilt: o.rot < 0 ? -1 : 1, w: o.w, h: o.h, round: o.round};
+  // A line just outside the edge, for pointing at the patch: an ellipse, or squared off towards the corners
+  const power = o.round ? 1 : 0.28;
+  const bow = (v: number) => Math.sign(v) * Math.abs(v) ** power;
+  const rim = Array.from({length: 48}, (_, i) => {
+    const a = (i / 48) * Math.PI * 2;
+    const rx = bow(Math.cos(a)) * (o.w / 2 + 0.4);
+    const ry = bow(Math.sin(a)) * (o.h / 2 + 0.4);
+    const px = x + rx * Math.cos(o.rot) - ry * Math.sin(o.rot);
+    const py = y + rx * Math.sin(o.rot) + ry * Math.cos(o.rot);
+    return new THREE.Vector3(px, py, fold(px, py) + LIFT);
+  });
+  w.patch = {pivot, shadow, tilt: o.rot < 0 ? -1 : 1, w: o.w, h: o.h, round: o.round, rim};
   return w;
 }
 

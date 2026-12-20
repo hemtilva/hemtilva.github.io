@@ -107,6 +107,8 @@ export interface Stage {
   onStop(fn: (id: StopId | null) => void): void;
   /** Called as a label is scrolled past, with how far through it we are: about -1 to 1 */
   onRead(fn: (id: StopId, u: number) => void): void;
+  /** Called in the closing view with the outline of each patch on the screen, whenever they move */
+  onPatches(fn: (outlines: Map<StopId, string>) => void): void;
 }
 
 /**
@@ -306,19 +308,14 @@ export async function createStage(canvas: HTMLCanvasElement, calm: boolean): Pro
   let beat = 0;
   let shadowsEvery = 2;
 
+  // The view leans a little after the pointer while things move. The pointer alone never sets off drawing: that costs
+  // as much as scrolling does
   const mouse = new THREE.Vector2(0, 0);
-  let pointed = false;
-  let press = 0;
+  const lean = new THREE.Vector2(0, 0);
   if (!calm && matchMedia('(hover: hover)').matches)
     addEventListener('pointermove', (e) => {
       mouse.set((e.clientX / W) * 2 - 1, 1 - (e.clientY / H) * 2);
-      pointed = true;
-      press = 0.34;
-      wake();
     });
-  const ray = new THREE.Raycaster();
-  const ground = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0);
-  const hit = new THREE.Vector3();
 
   let goal = 0;
   let now = -1;
@@ -330,6 +327,24 @@ export async function createStage(canvas: HTMLCanvasElement, calm: boolean): Pro
   let stop: StopId | null | undefined;
   let readFn: (id: StopId, u: number) => void = () => {};
   let readTo = 9;
+  let patchesFn: (outlines: Map<StopId, string>) => void = () => {};
+  let traced = '';
+  const dot = new THREE.Vector3();
+  function trace() {
+    const outlines = new Map<StopId, string>();
+    for (const id of ORDER) {
+      const rim = works[id].patch?.rim;
+      if (!rim) continue;
+      const points = rim.map((p) => {
+        dot.copy(p).project(camera);
+        return `${(((dot.x + 1) / 2) * W).toFixed(1)},${(((1 - dot.y) / 2) * H).toFixed(1)}`;
+      });
+      outlines.set(id, points.join(' '));
+    }
+    const all = [...outlines.values()].join();
+    if (all !== traced) patchesFn(outlines);
+    traced = all;
+  }
 
   const spanAt = (t: number) => spans.find((s) => t > s.from && t < s.to);
   const stopAt = (t: number) => (t < 0.012 ? 'hem' : (spanAt(t)?.id ?? null));
@@ -408,9 +423,10 @@ export async function createStage(canvas: HTMLCanvasElement, calm: boolean): Pro
     }
     view = c;
     const near = calm ? 0 : 1 - smoothstep(intro, 0.45, 1);
-    const sway = pointed ? Math.min(1, c.d / 30) : 0;
-    const yaw = c.yaw + mouse.x * 0.05 * sway;
-    const pitch = c.pitch - mouse.y * 0.04 * sway + near * 0.5;
+    const sway = Math.min(1, c.d / 30);
+    lean.lerp(mouse, (1 - Math.exp(-dt * 6)) * smoothstep(pulse, 0, 1));
+    const yaw = c.yaw + lean.x * 0.05 * sway;
+    const pitch = c.pitch - lean.y * 0.04 * sway + near * 0.5;
     const d = c.d * (1 - near * 0.42);
     look.set(lerp(c.x, tip.x, near * 0.7), lerp(c.y, tip.y, near * 0.55), 0);
     look.z = fold(look.x, look.y);
@@ -429,15 +445,6 @@ export async function createStage(canvas: HTMLCanvasElement, calm: boolean): Pro
     // Stepping back at the end, the whole bag is sharp
     const open = smoothstep(Math.abs(pitch) + Math.abs(yaw) * 0.4, 0.16, 0.7) * (1 - smoothstep(now, 0.94, 0.985));
     lens.uniforms.uOpen.value = open + 0.25;
-
-    /* the cloth gives under the pointer */
-    ray.setFromCamera(mouse, camera);
-    if (pointed && ray.ray.intersectPlane(ground, hit)) {
-      const poke = shared.uPoke.value;
-      const g = 1 - Math.exp(-dt * 7);
-      poke.set(lerp(poke.x, hit.x, g), lerp(poke.y, hit.y, g), lerp(poke.z, press, g));
-      press *= Math.exp(-dt * 0.9);
-    }
 
     const reach = clamp(d * 0.62, 5, 62);
     sun.target.position.copy(look);
@@ -465,6 +472,7 @@ export async function createStage(canvas: HTMLCanvasElement, calm: boolean): Pro
     const span = spanAt(seen);
     const here = flight && flight.u < 0.72 ? null : stopAt(seen);
     if (here !== stop) stopFn((stop = here));
+    if (here === 'hello') trace();
     const [r0, r1] = span?.read ?? [0, 0.01];
     if (here && !calm && now !== readTo) readFn(here, clamp((2 * (now - r0)) / (r1 - r0) - 1, -1.5, 1.5));
     readTo = now;
@@ -590,5 +598,6 @@ export async function createStage(canvas: HTMLCanvasElement, calm: boolean): Pro
     },
     onStop: (fn) => void (stopFn = fn),
     onRead: (fn) => void (readFn = fn),
+    onPatches: (fn) => void (patchesFn = fn),
   };
 }

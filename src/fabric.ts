@@ -8,8 +8,6 @@ export const scale = {screen: 1e3, shadow: 1e3};
 
 export const shared = {
   uTime: {value: 0},
-  /** Pointer pressing into the cloth: x, y, depth */
-  uPoke: {value: new THREE.Vector3(0, 0, 0)},
 };
 
 /** A rounded box on the front of the bag: centre, half size, corner radii, how far it stands out and over what width. */
@@ -38,9 +36,8 @@ function swell(b: Box, x: number, y: number): number {
 
 /** Keep in step with FOLD below. */
 export function fold(x: number, y: number): number {
-  const {sin, exp} = Math;
+  const {sin} = Math;
   const t = shared.uTime.value;
-  const p = shared.uPoke.value;
   const ridge = sin(x * 0.16 + y * 0.23 + 0.9 * sin(y * 0.19 + 1));
   const crease = 1 - Math.sqrt(ridge * ridge + 0.012);
   return (
@@ -53,8 +50,7 @@ export function fold(x: number, y: number): number {
     swell(BODY, x, y) - BODY.up - 0.0075 * x * x -
     0.009 * Math.max(0, y + 6) ** 2 - 0.007 * Math.max(0, -42 - y) ** 2 +
     swell(LID, x, y) +
-    swell(POCKET, x, y) -
-    p.z * exp(-((x - p.x) ** 2 + (y - p.y) ** 2) / 2.6)
+    swell(POCKET, x, y)
   );
 }
 
@@ -67,18 +63,16 @@ float swell(vec2 p, vec2 b, float top, float low, float up, float slope){
   float t = 1. - clamp((r - length(max(q, 0.)) - min(max(q.x, q.y), 0.))/slope, 0., 1.);
   return up*(1. - t*t);
 }
-uniform float uTime; uniform vec3 uPoke;
+uniform float uTime;
 float fold(vec2 p){
   float g = sin(p.x*.16 + p.y*.23 + .9*sin(p.y*.19 + 1.)), c = 1. - sqrt(g*g + .012);
-  vec2 q = p - uPoke.xy;
   // The top rolls back, the foot tucks under, and the sides draw in as girth() says
   float lean = max(0., p.y + 6.), tuck = max(0., -42. - p.y);
   vec2 s = vec2(p.x/(p.y > -36. ? 1. - .17*(p.y + 36.)*(p.y + 36.)/2809. : 1. - .05*(p.y + 36.)*(p.y + 36.)/420.25), p.y);
   return .3*sin(p.x*.21 + 1.3*sin(p.y*.17) + .5) + .22*sin(p.y*.33 - p.x*.12 + 2.)
     + .06*sin(p.x*.9 + p.y*.55 + sin(p.y*.7)) + .035*sin(p.y*1.3 - p.x*.6 + 1.1*sin(p.x*.5))
     + .26*c*c*c + .05*sin(p.x*.35 + uTime*.6)*sin(p.y*.3 + uTime*.45)
-    + ${SWELL(BODY)} - ${num(BODY.up)} - .0075*p.x*p.x - .009*lean*lean - .007*tuck*tuck + ${SWELL(LID)} + ${SWELL(POCKET)}
-    - uPoke.z*exp(-dot(q,q)/2.6);
+    + ${SWELL(BODY)} - ${num(BODY.up)} - .0075*p.x*p.x - .009*lean*lean - .007*tuck*tuck + ${SWELL(LID)} + ${SWELL(POCKET)};
 }`;
 
 /** For see-through darkening: the picture's alpha holds how near each point is (see lens.ts), and is left alone. */

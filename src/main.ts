@@ -86,6 +86,13 @@ for (const s of STOPS) {
   }
 }
 
+// In the closing view every patch on the bag leads back to its own stop
+const SVG = 'http://www.w3.org/2000/svg';
+const patches = document.createElementNS(SVG, 'svg');
+patches.classList.add('patches');
+main.after(patches);
+const outlineOf = new Map<StopId, SVGPolygonElement>();
+
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const root = document.documentElement;
 
@@ -121,6 +128,7 @@ async function start() {
       note.classList.toggle('on', key === id);
       if (key === id) paint(note);
     }
+    patches.classList.toggle('on', id === 'hello');
     if (!id) return;
     let menu = '';
     for (const s of STOPS) {
@@ -136,16 +144,34 @@ async function start() {
 
   stage.onRead((id, u) => (notes.get(id)!.firstElementChild as HTMLElement).style.setProperty('--read', u.toFixed(3)));
 
-  nav.addEventListener('click', (e) => {
-    const a = (e.target as Element).closest('a');
-    if (!a) return;
+  stage.onPatches((outlines) => {
+    for (const [id, points] of outlines) {
+      let shape = outlineOf.get(id);
+      if (!shape) {
+        const a = document.createElementNS(SVG, 'a');
+        a.setAttribute('href', `#${id}`);
+        a.setAttribute('aria-label', STOPS.find((s) => s.id === id)!.title);
+        shape = document.createElementNS(SVG, 'polygon');
+        a.append(shape);
+        patches.append(a);
+        outlineOf.set(id, shape);
+      }
+      shape.setAttribute('points', points);
+    }
+  });
+
+  const travel = (e: MouseEvent) => {
+    const hash = (e.target as Element).closest('a')?.getAttribute('href');
+    if (!hash) return;
     e.preventDefault();
-    history.replaceState(null, '', a.hash);
-    const id = a.hash.slice(1) as StopId;
+    history.replaceState(null, '', hash);
+    const id = hash.slice(1) as StopId;
     // The page jumps there; the camera glides straight across
     stage.fly(SEAT[id]);
     go(id);
-  });
+  };
+  nav.addEventListener('click', travel);
+  patches.addEventListener('click', travel);
 
   const hash = location.hash.slice(1);
   if (hash in SEAT) go(hash as StopId);
