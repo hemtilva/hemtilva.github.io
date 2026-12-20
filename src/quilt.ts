@@ -764,7 +764,7 @@ export async function makeQuilt(scene: THREE.Scene, begun: () => void) {
     return work([{segs: running(curve([start, ...mid, end]), 0.52, 0.28).filter(clear), color: C.gold, r: 0.075, high: 0.15}], zari);
   };
   const paths = {
-    shaw: via('name', 'shaw', [13.3, -5.6], [12.2, -6.35], [9.6, -6.45], [4, -6.4], [-3, -6.4], [-11, -6.8], [-18, -8], [-18.4, -11]),
+    shaw: via('name', 'shaw', [13.7, -3.6], [12.6, -5.9], [9.6, -6.45], [4, -6.4], [-3, -6.4], [-11, -6.8], [-18, -8], [-18.4, -11]),
     graviton: via('shaw', 'graviton', [-1.4, -14.6], [0.4, -15.4], [0.7, -11.6]),
     iicpc: via('graviton', 'iicpc', [16.9, -14.4], [17, -17], [17, -20], [16, -23]),
     inter: via('iicpc', 'inter', [14, -33.6], [11.4, -34.2], [9.4, -32.6]),

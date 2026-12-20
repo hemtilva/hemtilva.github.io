@@ -30,7 +30,7 @@ const spot = (id: SpotId, w: number, h: number, yaw: number, pitch: number, roll
 type Place = Exclude<StopId, 'hem'>;
 const ORDER: Place[] = ['shaw', 'graviton', 'iicpc', 'inter', 'deans', 'iitgn', 'bloom', 'watchdog', 'hello'];
 
-const OPENING = shot(0, -0.1, 26.4, 14.6, 0, -0.2);
+const OPENING = shot(-0.2, 3, 26.4, 14.6, 0, -0.2);
 const VIEWS: Record<Place, Shot> = {
   shaw: spot('shaw', 15, 6, -0.22, 0.3, 0.03, 1),
   graviton: shot(SPOT.graviton[0] + 0.65, SPOT.graviton[1], 15.4, 7, 0.14, 0.28, -0.03, 1),
@@ -241,6 +241,24 @@ export async function createStage(canvas: HTMLCanvasElement, calm: boolean): Pro
   // Asking the window its size can make the page work out its layout, so it is asked once
   let W = innerWidth;
   let H = innerHeight;
+  // Left alone for a while, everything sways to a stop and drawing stops with it, so machines can cool down
+  const PATIENCE = calm ? 0.5 : 4;
+  let quiet = 0;
+  let pulse = 1;
+  let resting = false;
+  // How long frames take, over how many, when the last was and when the next may be
+  let ms = 0;
+  let count = 0;
+  let last = 0;
+  let due = 0;
+  function wake() {
+    quiet = 0;
+    if (!resting) return;
+    resting = false;
+    count = ms = 0;
+    last = performance.now();
+    renderer.setAnimationLoop(tick);
+  }
   function sharpen() {
     const ratio = ratios[pace];
     renderer.setPixelRatio(ratio);
@@ -272,9 +290,13 @@ export async function createStage(canvas: HTMLCanvasElement, calm: boolean): Pro
       o.d = Math.exp(o.d);
       return o;
     };
+    wake();
   }
   resize();
   addEventListener('resize', resize);
+  // A picture lost while the page was away has to be drawn again
+  document.addEventListener('visibilitychange', wake);
+  canvas.addEventListener('webglcontextrestored', wake);
 
   /* ------------------------------ moving parts ------------------------------ */
   // Where the newest stitch is
@@ -291,6 +313,7 @@ export async function createStage(canvas: HTMLCanvasElement, calm: boolean): Pro
       mouse.set((e.clientX / W) * 2 - 1, 1 - (e.clientY / H) * 2);
       pointed = true;
       press = 0.34;
+      wake();
     });
   const ray = new THREE.Raycaster();
   const ground = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0);
@@ -306,8 +329,6 @@ export async function createStage(canvas: HTMLCanvasElement, calm: boolean): Pro
   let stop: StopId | null | undefined;
   let readFn: (id: StopId, u: number) => void = () => {};
   let readTo = 9;
-  let ms = 0;
-  let count = 0;
 
   const spanAt = (t: number) => spans.find((s) => t > s.from && t < s.to);
   const stopAt = (t: number) => (t < 0.012 ? 'hem' : (spanAt(t)?.id ?? null));
@@ -325,7 +346,10 @@ export async function createStage(canvas: HTMLCanvasElement, calm: boolean): Pro
       now = lerp(f.from, f.end, eased);
     } else now = fresh || calm ? goal : lerp(now, goal, follow);
     if (Math.abs(now - goal) < 1e-5) now = goal;
-    if (!calm) swing((shared.uTime.value += dt));
+    const settled = intro === 1 && !flight && now === goal;
+    quiet = settled ? quiet + dt : 0;
+    pulse = clamp(pulse + (quiet > PATIENCE ? -dt / 1.8 : dt / 0.8), 0, 1);
+    if (!calm) swing((shared.uTime.value += dt * smoothstep(pulse, 0, 1)));
     // Scrolling on early hurries the writing along rather than cutting it off
     if (fresh && now > 0.012) intro = 1;
     intro = Math.min(1, intro + dt / (now > 0.012 ? 0.8 : 4.8));
@@ -472,17 +496,23 @@ export async function createStage(canvas: HTMLCanvasElement, calm: boolean): Pro
   stop = undefined;
   tip.set(...works.name.last, 0);
   await breathe();
-  let last = performance.now();
-  let checked = 0;
-  renderer.setAnimationLoop((t) => {
-    // Phones can settle on their width late and never say so, which would leave the picture stretched
-    if (t - checked > 500) {
-      checked = t;
-      if (innerWidth !== W || innerHeight !== H) dispatchEvent(new Event('resize'));
-    }
+  last = performance.now();
+  // Phones can settle on their width late and never say so, which would leave the picture stretched
+  setInterval(() => {
+    if (innerWidth !== W || innerHeight !== H) dispatchEvent(new Event('resize'));
+  }, 500);
+  function tick(t: number) {
+    // No more than about 60 frames a second, however fast the screen is
+    if (t < due - 1) return;
+    due = Math.max(due, t - 16) + 16;
     const raw = t - last;
     last = t;
     frame(clamp(raw / 1000, 0, 0.05));
+    if (quiet > PATIENCE && (calm || pulse === 0)) {
+      resting = true;
+      renderer.setAnimationLoop(null);
+      return;
+    }
     if (raw > 200 || ++count < 30) return;
     ms = lerp(ms || raw, raw, 0.04);
     // At rest a low frame rate hardly shows, but a soft picture does
@@ -494,7 +524,8 @@ export async function createStage(canvas: HTMLCanvasElement, calm: boolean): Pro
       count = ms = 0;
       sharpen();
     } else shadowsEvery = 4;
-  });
+  }
+  renderer.setAnimationLoop(tick);
   if (import.meta.env.DEV) {
     const born = Math.round(performance.now());
     const gpuName = () => {
@@ -524,8 +555,9 @@ export async function createStage(canvas: HTMLCanvasElement, calm: boolean): Pro
           flight = null;
           goal = now = story(p);
           intro = 1;
+          wake();
         },
-        speed: () => ({gpu: gpuName(), born, sewn, ms, pace, ...ratios, ...drawn}),
+        speed: () => ({gpu: gpuName(), born, sewn, ms, pace, resting, frames: beat, ...ratios, ...drawn}),
       },
     });
   }
@@ -533,6 +565,7 @@ export async function createStage(canvas: HTMLCanvasElement, calm: boolean): Pro
   return {
     to(p, snap) {
       goal = story(p);
+      wake();
       if (snap) {
         flight = null;
         now = -1;
@@ -542,6 +575,7 @@ export async function createStage(canvas: HTMLCanvasElement, calm: boolean): Pro
       const end = story(p);
       const on = flight && Math.abs(goal - end) < 1e-4;
       goal = end;
+      wake();
       // Already there, or on the way there
       if (calm || now < 0 || on || (!flight && stop === stopAt(end))) return;
       const b = sample(end);

@@ -37,14 +37,15 @@ function row(glyphs: Letter[0][], x: number, y: number, size: number, color: str
   });
 }
 
+// In the middle of the lid
 const NAME: Letter[] = [
-  ...row(['b_H', 'b_e', 'b_m'], -12.4, 0.4, 7.2, CREAM),
-  ['an_T', -5.2, -5.4, 8.2, RED],
-  ['i_i', -1.6, -5.4, 7.4, CREAM],
-  ['ab_l', 0, -5.4, 10, GOLD],
-  ['u_v', 3, -5.4, 6.6, CREAM],
-  ['i_a', 7.2, -5.4, 9.8, RED],
-  ['dot', 12, -5, 0.9, GOLD],
+  ...row(['b_H', 'b_e', 'b_m'], -12.6, 3.5, 7.2, CREAM),
+  ['an_T', -5.4, -2.3, 8.2, RED],
+  ['i_i', -1.8, -2.3, 7.4, CREAM],
+  ['ab_l', -0.2, -2.3, 10, GOLD],
+  ['u_v', 2.8, -2.3, 6.6, CREAM],
+  ['i_a', 7, -2.3, 9.8, RED],
+  ['dot', 11.8, -1.9, 0.9, GOLD],
 ];
 const HELLO: Letter[] = [
   ...row(['b_S', 'b_a', 'b_y'], 4.6, -46.15, 3.25, CREAM),
@@ -101,4 +102,4 @@ export const sewName = () => sew(NAME, {edge: 0.26, pitch: 0.056, r: 0.039, max:
 export const sewHello = () => sew(HELLO, {edge: 0.16, pitch: 0.05, r: 0.033, max: 0.8});
 
 /** Where the gold thread leaves each full stop, and where it meets the S */
-export const ENDS: {name: Pt; hello: Pt; say: Pt} = {name: [12.75, -5.1], hello: [16.75, -49.75], say: [5.65, -43.5]};
+export const ENDS: {name: Pt; hello: Pt; say: Pt} = {name: [12.55, -2], hello: [16.75, -49.75], say: [5.65, -43.5]};
