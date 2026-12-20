@@ -21,11 +21,10 @@ const BLUR = /* glsl */ `
       float coc(float near){ return clamp(max(abs(1. - uFocus*near) - .045, 0.)*3.4*uOpen, 0., 1.)*uMax; }`;
 
 export function makeLens(renderer: THREE.WebGLRenderer, camera: THREE.PerspectiveCamera) {
-  const target = new THREE.WebGLRenderTarget(4, 4, {
-    type: THREE.HalfFloatType,
-    samples: 4,
-    resolveDepthBuffer: false,
-  });
+  const film = (samples: number) => new THREE.WebGLRenderTarget(4, 4, {type: THREE.HalfFloatType, samples, resolveDepthBuffer: false});
+  const target = film(4);
+  // A lighter one for when everything moves. Both are kept, so changing over costs nothing
+  const quick = film(2);
   const uniforms = {
     tC: {value: target.texture},
     uPx: {value: new THREE.Vector2()},
@@ -79,7 +78,7 @@ export function makeLens(renderer: THREE.WebGLRenderer, camera: THREE.Perspectiv
         // Seen square on, everything is in focus and there is nothing to gather
         if (uOpen > .2501) {
           float c0 = coc(here.a);
-          float m = texelFetch(tM, ivec2(gl_FragCoord.xy)/${SQUARE}, 0).x*uMax + 1.;
+          float m = texelFetch(tM, ivec2(vUv*vec2(textureSize(tC, 0)))/${SQUARE}, 0).x*uMax + 1.;
           // Golden spiral: each sample counts only if its own blur reaches this pixel
           for (int i = 1; i < 25; i++) {
             float r = sqrt(float(i)/24.)*uMax; a += 2.39996;
@@ -115,8 +114,12 @@ export function makeLens(renderer: THREE.WebGLRenderer, camera: THREE.Perspectiv
   return {
     uniforms,
     drawn: {calls: 0, triangles: 0},
-    size(w: number, h: number) {
+    /** Draw the lighter way, for now */
+    light: false,
+    /** `part` is how much of the size is enough while moving */
+    size(w: number, h: number, part: number) {
       target.setSize(Math.round(w), Math.round(h));
+      quick.setSize(Math.round(w * part), Math.round(h * part));
       for (const t of [most, spread]) t.setSize(Math.ceil(target.width / SQUARE), Math.ceil(target.height / SQUARE));
       uniforms.uPx.value.set(1 / w, 1 / h);
       uniforms.uMax.value = Math.min(22, h * 0.013);
@@ -149,7 +152,9 @@ export function makeLens(renderer: THREE.WebGLRenderer, camera: THREE.Perspectiv
     },
     render(scene: THREE.Scene) {
       const blur = uniforms.uOpen.value > 0.2501;
-      renderer.setRenderTarget(target);
+      const to = this.light ? quick : target;
+      uniforms.tC.value = to.texture;
+      renderer.setRenderTarget(to);
       renderer.render(scene, camera);
       this.drawn = {calls: renderer.info.render.calls, triangles: renderer.info.render.triangles};
       if (blur) {

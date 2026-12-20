@@ -242,7 +242,7 @@ export async function createStage(canvas: HTMLCanvasElement, calm: boolean): Pro
   let W = innerWidth;
   let H = innerHeight;
   // Left alone for a while, everything sways to a stop and drawing stops with it, so machines can cool down
-  const PATIENCE = calm ? 0.5 : 4;
+  const PATIENCE = calm ? 0.5 : 2;
   let quiet = 0;
   let pulse = 1;
   let resting = false;
@@ -263,7 +263,8 @@ export async function createStage(canvas: HTMLCanvasElement, calm: boolean): Pro
     const ratio = ratios[pace];
     renderer.setPixelRatio(ratio);
     renderer.setSize(W, H, false);
-    lens.size(W * ratio, H * ratio);
+    // Moving, a fifth less each way is enough, but never coarser than the screen's own plain pixels
+    lens.size(W * ratio, H * ratio, Math.min(1, Math.max(1 / ratio, 0.8)));
   }
   function resize() {
     W = innerWidth;
@@ -362,6 +363,8 @@ export async function createStage(canvas: HTMLCanvasElement, calm: boolean): Pro
       count = ms = 0;
       if (!same) sharpen();
     }
+    // The name is sewn in full detail; after that, anything on the move is drawn lighter
+    lens.light = !calm && intro === 1 && (!!flight || pace === 'moving');
     lens.uniforms.uFade.value = calm ? 1 : smoothstep(intro, 0, 0.12);
 
     /* stitches */
@@ -452,8 +455,8 @@ export async function createStage(canvas: HTMLCanvasElement, calm: boolean): Pro
 
     scale.screen = (H * ratios[pace]) / (2 * d * Math.tan(degToRad(camera.fov / 2)));
     scale.shadow = 1024 / reach;
-    // Shadows keep up at half rate, at half the price, or less where even that is too much
-    renderer.shadowMap.needsUpdate = beat++ % shadowsEvery === 0;
+    // Shadows keep up at half rate, at half the price, or less on the move and where even that is too much
+    renderer.shadowMap.needsUpdate = beat++ % (lens.light ? 4 : shadowsEvery) === 0;
     lens.render(scene);
     if (import.meta.env.DEV) drawn = lens.drawn;
 
@@ -488,6 +491,9 @@ export async function createStage(canvas: HTMLCanvasElement, calm: boolean): Pro
   // The closing view has everything in it. It is drawn once behind the curtain, then all starts over
   goal = now = intro = 1;
   frame(0);
+  // And once the lighter way, so that is ready too
+  lens.light = true;
+  lens.render(scene);
   lens.blank();
   goal = beat = 0;
   now = -1;
@@ -557,7 +563,7 @@ export async function createStage(canvas: HTMLCanvasElement, calm: boolean): Pro
           intro = 1;
           wake();
         },
-        speed: () => ({gpu: gpuName(), born, sewn, ms, pace, resting, frames: beat, ...ratios, ...drawn}),
+        speed: () => ({gpu: gpuName(), born, sewn, ms, pace, light: lens.light, resting, frames: beat, ...ratios, ...drawn}),
       },
     });
   }
