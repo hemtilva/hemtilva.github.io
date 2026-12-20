@@ -74,8 +74,8 @@ html:not(.sewn, .plain) :is(main, header) { visibility: hidden; }
 .sewn #hem { top: auto; bottom: 7vh; right: auto; left: var(--edge); width: 20rem; }
 .sewn:not(.begun) #hem { opacity: 0; transform: perspective(60rem) translate3d(0, -5rem, 14rem) rotateX(34deg) rotate(5deg); }
 /* Where the cloth already says it, the heading is only for screen readers */
-.sewn :is(h1, :is(#shaw, #graviton, #iicpc, #deans, #cpi, #iitgn, #hello) h2) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); margin: 0; }
-.sewn :is(#hem, #shaw, #graviton, #iicpc, #deans, #cpi, #iitgn, #hello) p:first-of-type { margin: 0; font-size: 1.4rem; line-height: 1.35; }
+.sewn :is(h1, :is(#shaw, #graviton, #iicpc, #deans, #cpi, #hello) h2) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); margin: 0; }
+.sewn :is(#hem, #shaw, #graviton, #iicpc, #deans, #cpi, #hello) p:first-of-type { margin: 0; font-size: 1.4rem; line-height: 1.35; }
 /* The table is light, so the menu goes dark */
 [data-stop='hello'] header { --thread: #a3243f; color: #3a0d1c; }
 [data-stop='hello'] nav { text-shadow: none; }

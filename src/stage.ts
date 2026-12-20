@@ -35,7 +35,7 @@ const VIEWS: Record<Place, Shot> = {
   iicpc: spot('iicpc', 8.4, 8.6, 0.28, 0.26, 0.04, -1),
   deans: spot('deans', 8.4, 7.4, -0.2, 0.34, -0.05, -1),
   cpi: spot('cpi', 7.8, 8, 0.24, 0.24, 0.05, -1),
-  iitgn: shot(-5.7, -15.9, 13.4, 9.8, -0.16, 0.3, -0.02, 1),
+  iitgn: spot('iitgn', 13.6, 12.6, -0.16, 0.22, -0.02, 1),
   bloom: spot('bloom', 9.8, 9.8, -0.24, 0.26, 0.03, 1),
   watchdog: spot('watchdog', 9.8, 9.8, 0.2, 0.28, -0.04, 1),
   hello: shot(17.5, -16, 60, 49, 0, 0, 0, 1),

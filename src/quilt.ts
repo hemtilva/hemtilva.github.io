@@ -1,6 +1,9 @@
 // What is on the cloth, and where. World units: the whole quilt is about 59 by 57.
 import * as THREE from 'three';
 import {cloth, shade, threads, type Stitch, type Threads} from './fabric';
+import {
+  GRAVITON, IICPC_DOTS, IICPC_LINES, PETAL, PETAL_DOT, POLES, RINGS, SEAL, SHAW, SHAW_BOX, SHAW_RULES, STARS,
+} from './logos';
 import {across, curve, fill, outline, running, type Mask, type Pt, type Seg} from './stitch';
 import {trace} from './trace';
 
@@ -111,9 +114,11 @@ function cursive(text: string, o: {x: number; y: number; width?: number; size?: 
 
 interface Layer {
   segs: Seg[];
-  color: string;
+  color: string | ((s: Seg) => string);
   r: number;
   high?: number;
+  /** Extra height, to clear thick work underneath */
+  up?: number;
   /** Sewn straight onto the cloth, whatever came before it */
   flat?: boolean;
 }
@@ -129,9 +134,10 @@ function work(layers: Layer[], o: Spin = {}): Work {
   const lift = o.lift ?? 0;
   const list: Stitch[] = layers.flatMap((l, i) => {
     // Later layers sit on top of earlier ones
-    const on = lift + (o.stack && !l.flat ? Math.min(0.2, i * 0.016) : 0);
-    const color = new THREE.Color(l.color);
-    return l.segs.map((seg) => ({seg, r: l.r, high: l.high ?? l.r * 1.6, color, lift: on}));
+    const on = lift + (o.stack && !l.flat ? Math.min(0.2, i * 0.016) : 0) + (l.up ?? 0);
+    const pick = l.color;
+    const one = typeof pick === 'string' ? new THREE.Color(pick) : null;
+    return l.segs.map((seg) => ({seg, r: l.r, high: l.high ?? l.r * 1.6, color: one ?? new THREE.Color((pick as (s: Seg) => string)(seg)), lift: on}));
   });
   const stitches = threads(list, o);
   const group = new THREE.Group();
@@ -169,6 +175,8 @@ function patch(o: {
   edge: string;
   layers: (x: number, y: number) => Layer[];
   fine?: number;
+  /** Leave out the running stitch inside the edge */
+  bare?: boolean;
 }): Work {
   const [x, y] = o.at;
   const LIFT = 0.13;
@@ -186,7 +194,7 @@ function patch(o: {
   );
   const spin = (l: Layer): Layer => ({...l, segs: turn(l.segs, o.at, o.rot)});
   const tacks = inner.map((l) => ({segs: running(l, 0.3, 0.17, true), color: o.edge, r: 0.036, high: 0.07, flat: true}));
-  const w = work([...o.layers(x, y), ...tacks].map(spin), {lift: LIFT, stack: true, detail: [5, 4]});
+  const w = work([...o.layers(x, y), ...(o.bare ? [] : tacks)].map(spin), {lift: LIFT, stack: true, detail: [5, 4]});
 
   // The bound edge comes already made
   const edgeColor = new THREE.Color(o.edge);
@@ -259,16 +267,6 @@ const square = (w: number, h: number, r: number): Draw => (c) => {
   c.roundRect(-w / 2, -h / 2, w, h, r);
   c.fill();
 };
-const scallop = (R: number, n: number, deep: number): Draw => (c) => {
-  c.beginPath();
-  for (let a = 0; a < 360; a++) {
-    const t = (a / 180) * Math.PI;
-    const r = R - deep + deep * Math.abs(Math.sin((t * n) / 2)) * 1.2;
-    c.lineTo(Math.cos(t) * r, Math.sin(t) * r);
-  }
-  c.closePath();
-  c.fill();
-};
 /** A rectangle with bites out of its corners, like a ticket. */
 const ticket = (w: number, h: number): Draw => (c) => {
   const k = 0.75;
@@ -335,6 +333,135 @@ function dog(x: number, y: number): Layer[] {
     line(curve([[-1.45, -1.75], [0, -2.15], [1.45, -1.75]]), x, y, '#c22f3c', 0.46),
     S(tag, C.cream, 0.5),
     edged(tag, x, y, '#7c1230', 0.1),
+  ];
+}
+
+/** Printed letters in satin stitch. `mid` is the point of the drawing that lands on (x, y); k is its scale. */
+function lettering(paths: string[], mid: Pt, x: number, y: number, k: number, pitch = 0.034): Seg[] {
+  return paths.flatMap((d) => {
+    const n = d.match(/[\d.]+/g)!.map(Number);
+    const xs = n.filter((_, i) => i % 2 === 0);
+    const ys = n.filter((_, i) => i % 2);
+    const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+    const m = mask(
+      (c) => {
+        c.scale(k, k);
+        c.translate(-(x0 + x1) / 2, -(y0 + y1) / 2);
+        c.fill(new Path2D(d), 'evenodd');
+      },
+      x + ((x0 + x1) / 2 - mid[0]) * k,
+      y - ((y0 + y1) / 2 - mid[1]) * k,
+      (x1 - x0) * k + 0.2,
+      (y1 - y0) * k + 0.2,
+      110,
+    );
+    return fill(m, {angle: 0.1, pitch, max: 0.6});
+  });
+}
+
+/** D. E. Shaw's lettering under its broken line, in satin stitch. */
+function shawLogo(x: number, y: number, width: number): Layer[] {
+  const [left, top, w, h] = SHAW_BOX;
+  const k = width / w;
+  const ink = '#2b1c22';
+  const letters = lettering(SHAW, [left + w / 2, top + h / 2], x, y, k);
+  const rules = SHAW_RULES.flatMap((l) => {
+    const pts = l.map(([a, b]): Pt => [x + (a - left - w / 2) * k, y - (b - top - h / 2) * k]);
+    return across(pts, 0.04, 0.1, false);
+  });
+  return [
+    {segs: rules, color: ink, r: 0.024, high: 0.06},
+    {segs: letters, color: ink, r: 0.026, high: 0.07},
+  ];
+}
+
+/** Graviton's sphere: silver thread, then rings spreading from two poles. */
+function gravitonLogo(x: number, y: number, R: number): Layer[] {
+  const unit = (s: Seg): Pt => [((s[0] + s[2]) / 2 - x) / R, ((s[1] + s[3]) / 2 - y) / R];
+  const far = ([a, b]: Pt, n: number) => Math.hypot(a - POLES[n][0], b - POLES[n][1]);
+  const eye = RINGS[0][0] + RINGS[0][1] / 2;
+  const silver = ['#fbf8f0', '#dcdad6', '#aeadb0', '#7c7b84'];
+  const ball: Layer = {
+    ...satin(ellipse(0, 0, R, R), x, y, '', 0.78, 0.045),
+    high: 0.03,
+    color: (s) => {
+      // Lit from the upper right, with a ragged edge between shades
+      const [a, b] = unit(s);
+      const dark = (-a * 0.75 - b * 0.55) * 3 + Math.hypot(a, b) ** 4 * 0.9 + 0.1 + 0.35 * Math.sin(a * 91 + b * 57);
+      return silver[Math.min(3, Math.max(0, Math.round(dark)))];
+    },
+  };
+  const rings = POLES.map(([px, py], n): Layer => ({
+    segs: RINGS.flatMap(([r, w]) => {
+      const loop = Array.from({length: 120}, (_, i): Pt => [
+        x + (px + Math.cos((i / 120) * Math.PI * 2) * r) * R,
+        y + (py + Math.sin((i / 120) * Math.PI * 2) * r) * R,
+      ]);
+      // Rings stop at the rim, and at the eye of the other pole
+      return across(loop, 0.046, w * R * 1.12, true, 0.15).filter((s) => {
+        const p = unit(s);
+        return Math.hypot(...p) < 0.985 && far(p, 1 - n) > eye;
+      });
+    }),
+    // Darker where the two sets cross
+    color: (s) => (n && RINGS.some(([r, w]) => Math.abs(far(unit(s), 0) - r) < w / 2) ? '#0b0d0f' : '#3c4348'),
+    r: 0.033,
+    high: 0.09,
+    up: 0.04 + n * 0.03,
+  }));
+  return [ball, ...rings, {...edged(ellipse(0, 0, R, R), x, y, '#5b6064', 0.12), up: 0.05}];
+}
+
+/** IICPC's circuit figure over its letters. */
+function iicpcLogo(x: number, y: number, R: number): Layer[] {
+  const k = R / 336;
+  const ink = '#1b171c';
+  return [
+    {
+      segs: IICPC_LINES.flatMap((l) => across(l.map(([a, b]): Pt => [x + a * k, y - b * k]), 0.042, 14 * k, false, 0.2)),
+      color: ink,
+      r: 0.029,
+      high: 0.07,
+    },
+    satin(both(...IICPC_DOTS.map(([a, b]) => ellipse(a * k, b * k, 17 * k, 17 * k))), x, y, ink, 0.5, 0.04),
+  ];
+}
+
+/** The IIT Gandhinagar seal. The outer ring is the patch's own edge. */
+function seal(x: number, y: number, R: number): Layer[] {
+  const k = R / 766;
+  const blue = '#1287c4';
+  const red = '#d3202b';
+  const ring = Array.from({length: 180}, (_, i): Pt => {
+    const a = (i / 180) * Math.PI * 2 + Math.PI / 2;
+    return [x + Math.cos(a) * 597 * k, y + Math.sin(a) * 597 * k];
+  });
+  const petals = Array.from({length: 6}, (_, n) => (n * Math.PI) / 3).flatMap((a) => {
+    const put = ([px, py]: readonly number[]): Pt => [x + (px * Math.cos(a) - py * Math.sin(a)) * k, y - (px * Math.sin(a) + py * Math.cos(a)) * k];
+    return PETAL.flatMap((arc) =>
+      across(
+        curve(arc.map(put)),
+        0.05,
+        (_, i, all) => {
+          const f = (i / Math.max(1, all - 1)) * (arc.length - 1);
+          const j = Math.min(arc.length - 2, Math.floor(f));
+          return (arc[j][2] + (arc[j + 1][2] - arc[j][2]) * (f - j)) * k * 1.12;
+        },
+        false,
+      ),
+    );
+  });
+  const dots = Array.from({length: 6}, (_, n) => {
+    const a = (n * Math.PI) / 3;
+    const [px, py] = PETAL_DOT;
+    return satin(ellipse(0, 0, 28 * k, 28 * k), x + (px * Math.cos(a) - py * Math.sin(a)) * k, y - (px * Math.sin(a) + py * Math.cos(a)) * k, red, a);
+  });
+  return [
+    {segs: across(ring, 0.05, 22 * k, true, 0.2), color: blue, r: 0.034, high: 0.09},
+    {segs: petals, color: blue, r: 0.036, high: 0.1},
+    {segs: [...satin(ellipse(0, 0, 41 * k, 41 * k), x, y, red, 0.4).segs, ...dots.flatMap((d) => d.segs)], color: red, r: 0.037, high: 0.08, up: 0.03},
+    {segs: lettering(SEAL, [201.7, 201.5], x, y, 3.99 * k, 0.024), color: '#1d1a20', r: 0.017, high: 0.04, flat: true},
+    ...STARS.map(([a, b]): Layer => ({...satin(star(0, 0, 27 * k), x + a * k, y - b * k, blue, 0.3, 0.036), flat: true})),
   ];
 }
 
@@ -417,8 +544,8 @@ const checks: Paint = (c, w, h) => {
 
 /* ---------------------------------- quilt ---------------------------------- */
 
-export type SpotId = 'shaw' | 'graviton' | 'iicpc' | 'deans' | 'cpi' | 'bloom' | 'watchdog';
-export type WorkId = SpotId | 'name' | 'iitgn' | 'hello' | 'hem';
+export type SpotId = 'shaw' | 'graviton' | 'iicpc' | 'deans' | 'cpi' | 'iitgn' | 'bloom' | 'watchdog';
+export type WorkId = SpotId | 'name' | 'hello' | 'hem';
 
 export const SPOT: Record<SpotId, Pt> = {
   shaw: [24, 3],
@@ -426,6 +553,7 @@ export const SPOT: Record<SpotId, Pt> = {
   iicpc: [39.8, -15.4],
   deans: [32, -17],
   cpi: [24.6, -15],
+  iitgn: [-4.7, -16],
   bloom: [-4.9, -32],
   watchdog: [9.6, -31.8],
 };
@@ -456,10 +584,9 @@ export function makeQuilt(scene: THREE.Scene) {
   scene.add(trim.mesh);
 
   const zari: Spin = {metal: 0.55, detail: [8, 6]};
-  const label = (id: 'shaw' | 'graviton', w: number, h: number, rot: number, color: string, thread: string, words: (x: number, y: number) => Seg[]) =>
+  const label = (id: 'shaw' | 'graviton', w: number, h: number, rot: number, color: string, edge: string, layers: (x: number, y: number) => Layer[]) =>
     patch({
-      at: SPOT[id], w, h, rot, shape: square(w, h, 0.25), color, edge: thread, fine: 0.55,
-      layers: (x, y) => [{segs: words(x, y), color: thread, r: 0.023, high: 0.06}],
+      at: SPOT[id], w, h, rot, shape: square(w, h, 0.25), color, edge, fine: 0.55, layers,
     });
   const tile = (id: SpotId, rot: number, color: string, edge: string, layers: (x: number, y: number) => Layer[]) =>
     patch({at: SPOT[id], w: 8.6, h: 8.6, rot, shape: square(8.6, 8.6, 0.7), color, edge, layers});
@@ -479,17 +606,16 @@ export function makeQuilt(scene: THREE.Scene) {
       ],
       {...zari, soft: 0.02},
     ),
-    shaw: label('shaw', 14, 4.6, 0.045, C.cream, '#7c1230', (x, y) => cursive('D. E. Shaw & Co.', {x, y: y - 0.65, width: 11.6})),
+    shaw: label('shaw', 14, 4.6, 0.045, C.cream, '#7c1230', (x, y) => shawLogo(x, y, 11.8)),
     graviton: label('graviton', 13.4, 5.8, -0.05, C.marigold, '#12333d', (x, y) => [
-      ...cursive('Graviton', {x: x - 1.9, y: y + 0.45, width: 7, bold: 0.056}),
-      ...cursive('Research Capital', {x: x + 0.5, y: y - 1.85, width: 10.6, bold: 0.056}),
+      ...gravitonLogo(x - 4.15, y, 1.75),
+      {segs: lettering(GRAVITON, [366, 98], x + 1.85, y, 0.0196, 0.03), color: '#1a1d22', r: 0.023, high: 0.06, flat: true},
     ]),
     iicpc: patch({
-      at: SPOT.iicpc, w: 7.4, h: 7.4, rot: 0.06, shape: scallop(3.7, 14, 0.42), color: C.ink, edge: C.gold,
+      at: SPOT.iicpc, w: 7.8, h: 7.8, rot: 0.06, shape: ellipse(0, 0, 3.9, 3.9), color: '#f7eedb', edge: '#1b171c',
       layers: (x, y) => [
-        {segs: cursive('IICPC', {x, y: y - 0.1, width: 4.9}), color: C.cream, r: 0.03, high: 0.08},
-        {segs: cursive('Regionalist', {x: x + 0.1, y: y - 1.75, width: 4.3}), color: C.gold, r: 0.024, high: 0.06},
-        ...[-1.1, 0, 1.1].map((d) => satin(star(d, -2.15 + Math.abs(d) * 0.22, d ? 0.36 : 0.5), x, y, C.gold, 0.4 + d)),
+        ...iicpcLogo(x, y + 0.65, 3.1),
+        {segs: cursive('Regionalist', {x: x + 0.05, y: y - 2.45, width: 3.5}), color: '#b3243c', r: 0.024, high: 0.06, flat: true},
       ],
     }),
     deans: patch({
@@ -509,13 +635,10 @@ export function makeQuilt(scene: THREE.Scene) {
         {segs: cursive('out of ten', {x, y: y - 1.85, width: 2.6}), color: C.cream, r: 0.02, high: 0.05},
       ],
     }),
-    iitgn: work(
-      [
-        {segs: cursive('Gandhinagar', {x: -5.4, y: -18.2, width: 11.2}), color: '#16515f', r: 0.042, high: 0.11},
-        {segs: cursive('IIT', {x: -6.4, y: -14.2, size: 4.4}), color: '#9c1f3a', r: 0.05, high: 0.13},
-      ],
-      {detail: [6, 5]},
-    ),
+    iitgn: patch({
+      at: SPOT.iitgn, w: 12.8, h: 12.8, rot: 0.02, shape: ellipse(0, 0, 6.4, 6.4), color: '#fbf5e6', edge: '#1287c4', bare: true, fine: 0.5,
+      layers: (x, y) => seal(x, y, 6.4),
+    }),
     bloom: tile('bloom', -0.05, '#1e4a45', C.gold, flower),
     watchdog: tile('watchdog', 0.05, '#d8a13a', '#7c1230', dog),
     hello: work([{segs: cursive('Say hello', {x: 32.2, y: -33.6, size: 6.6}), color: C.gold, r: 0.05, high: 0.13}], zari),
@@ -548,8 +671,8 @@ export function makeQuilt(scene: THREE.Scene) {
     iicpc: via('graviton', 'iicpc', [34.8, -5.6], [39, -7], [41.4, -9.4]),
     deans: via('iicpc', 'deans', [41, -21], [36.6, -22], [34.8, -18.6]),
     cpi: via('deans', 'cpi', [28.2, -21.2], [25.4, -21.4], [25.6, -18]),
-    iitgn: via('cpi', 'iitgn', [19, -18.6], [14, -13.6], [7, -10.6], [-1, -9.4], [-8, -9.2], [-11.2, -10.8], [-11.4, -14]),
-    bloom: via('iitgn', 'bloom', [1.6, -13.6], [3.6, -19.6], [1, -22.6], [-5, -22], [-9, -23.4], [-10.4, -27], [-9, -28.6]),
+    iitgn: via('cpi', 'iitgn', [19, -18.6], [14, -13.6], [7, -11.2], [3, -14]),
+    bloom: via('iitgn', 'bloom', [-3, -23], [-7, -23.6], [-10.6, -25.6], [-10.5, -28], [-9.2, -29.8]),
     watchdog: via('bloom', 'watchdog', [0, -36.9], [2.4, -37.2], [3.4, -33.6], [5, -32]),
     hello: via('watchdog', 'hello', [15.5, -30], [18.8, -27.6], [21.4, -29.4], [21, -32.8]),
     hem: via('hello', 'hem', [44, -32.4], [45.8, -35]),
