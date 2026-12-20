@@ -47,9 +47,8 @@ export function arch(b: Box, inset: number, low: number): Pt[] {
   return figure([[top[0][0], low], ...top, [top[29][0], low]]);
 }
 
-/** The site's own wine red and gold */
+/** The site's own wine red */
 export const ACCENT = '#8e1735';
-const GOLD = '#f2b338';
 /** Both zips run over the top of what they open. */
 export const ZIPS: Record<'lid' | 'pocket', Pt[]> = {lid: arch(LID, -0.6, -4.6), pocket: arch(POCKET, -0.65, -46)};
 
@@ -270,16 +269,6 @@ export function makeBag(scene: THREE.Scene) {
   fuse(charm);
   scene.add(charm);
 
-  // The maker's label
-  const label = add(new THREE.Mesh(new THREE.PlaneGeometry(5.4, 2.2, 12, 4), new THREE.MeshStandardMaterial({map: labelPrint(), roughness: 0.55})));
-  const at = label.geometry.attributes.position;
-  for (let i = 0; i < at.count; i++) {
-    const x = at.getX(i) + 7.4;
-    const y = at.getY(i) - 21.6;
-    at.setXYZ(i, x, y, fold(x, y) + 0.13);
-  }
-  label.geometry.computeVertexNormals();
-
   const still = new THREE.Group().add(...all);
   fuse(still);
   scene.add(still);
@@ -291,39 +280,6 @@ export function makeBag(scene: THREE.Scene) {
     },
   };
 }
-
-function print(w: number, h: number, draw: (c: CanvasRenderingContext2D) => void) {
-  const el = document.createElement('canvas');
-  el.width = w;
-  el.height = h;
-  draw(el.getContext('2d')!);
-  const t = new THREE.CanvasTexture(el);
-  t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = 8;
-  return t;
-}
-
-/** A rubber label, marked with one cross stitch. */
-const labelPrint = () =>
-  print(540, 220, (c) => {
-    c.fillStyle = '#0e0f11';
-    c.fillRect(0, 0, 540, 220);
-    c.strokeStyle = '#34373d';
-    c.lineWidth = 8;
-    c.strokeRect(10, 10, 520, 200);
-    c.strokeStyle = c.fillStyle = GOLD;
-    c.lineWidth = 22;
-    c.lineCap = 'round';
-    c.beginPath();
-    for (const s of [-1, 1]) {
-      c.moveTo(110 - 38, 110 - 38 * s);
-      c.lineTo(110 + 38, 110 + 38 * s);
-    }
-    c.stroke();
-    c.font = '600 84px "Segoe UI", "Helvetica Neue", Arial, sans-serif';
-    c.fillText('hem', 200, 98);
-    c.fillText('tilva', 200, 180);
-  });
 
 /** A smooth body through oval sections, each [y, x, z, half width, half height]. */
 function hull(sections: [number, number, number, number, number][]): THREE.BufferGeometry {
