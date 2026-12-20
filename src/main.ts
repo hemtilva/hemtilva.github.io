@@ -53,6 +53,7 @@ for (const s of STOPS) {
     for (const l of s.links) {
       const a = el('a', l.label);
       a.href = l.href;
+      if (l.href.startsWith('http')) a.target = '_blank';
       p.append(a);
     }
     page.append(p);
