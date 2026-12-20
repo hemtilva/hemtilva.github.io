@@ -2,7 +2,7 @@
   --thread: #f3bd52;
   --edge: clamp(1.5rem, 5vw, 5.5rem);
   color-scheme: dark;
-  background: #3a0817;
+  background: #17181b;
   color: #fdf1d8;
   font: 400 1.15rem/1.5 Gloock, Georgia, serif;
 }
@@ -19,7 +19,7 @@ a:hover { text-decoration-style: solid; }
 
 header { position: fixed; z-index: 2; inset: 0 0 auto; padding: 1.1rem var(--edge); display: flex; justify-content: flex-end; }
 nav { display: flex; gap: clamp(0.9rem, 2.2vw, 2rem); font-size: 1rem; text-shadow: 0 1px 8px rgb(20 0 8 / 0.7); }
-header::before { content: ''; position: absolute; inset: 0 0 -2.5rem; z-index: -1; background: linear-gradient(rgb(40 4 16 / 0.42), transparent); pointer-events: none; }
+header::before { content: ''; position: absolute; inset: 0 0 -2.5rem; z-index: -1; background: linear-gradient(rgb(8 8 10 / 0.5), transparent); pointer-events: none; }
 [data-stop='hello'] header::before { opacity: 0; }
 nav a { text-decoration: none; padding: 0.4rem 0; border-bottom: 2px dashed transparent; }
 nav a:hover, nav a[aria-current] { border-color: var(--thread); }
@@ -71,7 +71,7 @@ html:not(.sewn, .plain) :is(main, header) { visibility: hidden; }
 .sewn .note.on { opacity: 1; visibility: visible; transform: perspective(60rem); transition-delay: 0.1s; }
 /* The sheet drifts up a little as it is scrolled past */
 .sewn .note > * { transform: translateY(calc(var(--read, 0) * -0.9rem)) rotate(calc(var(--read, 0) * 0.35deg)); }
-.sewn :is(#graviton, #iicpc, #deans, #cpi) { right: auto; left: var(--edge); }
+.sewn :is(#iicpc, #deans, #cpi, #iitgn) { right: auto; left: var(--edge); }
 .sewn :is(#shaw, #graviton, #iicpc, #deans, #cpi) { width: min(22rem, 32vw); }
 .sewn #hem { top: auto; bottom: 7vh; right: auto; left: var(--edge); width: 20rem; }
 .sewn:not(.begun) #hem { opacity: 0; transform: perspective(60rem) translate3d(0, -5rem, 14rem) rotateX(34deg) rotate(5deg); }

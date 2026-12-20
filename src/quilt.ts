@@ -1,10 +1,11 @@
-// What is on the cloth, and where. World units: the whole quilt is about 59 by 57.
+// What is sewn on the bag, and where. World units: the bag is 48 wide and 73.5 tall.
 import * as THREE from 'three';
-import {cloth, shade, threads, type Stitch, type Threads} from './fabric';
+import {ACCENT, ZIPS, arch, makeBag, rim} from './bag';
+import {BODY, LID, POCKET, cloth, shade, threads, type Box, type Stitch, type Threads} from './fabric';
 import {
   GRAVITON, IICPC_DOTS, IICPC_LINES, PETAL, PETAL_DOT, POLES, RINGS, SEAL, SHAW, SHAW_BOX, SHAW_RULES, STARS,
 } from './logos';
-import {across, curve, fill, outline, running, type Mask, type Pt, type Seg} from './stitch';
+import {across, curve, fill, outline, running, walk, type Mask, type Pt, type Seg} from './stitch';
 import {trace} from './trace';
 
 export const HAND = 'Sacramento';
@@ -13,10 +14,7 @@ const C = {
   gold: '#f2b338',
   cream: '#f6e6c6',
   maroon: '#7c1230',
-  ink: '#0d3f4d',
   marigold: '#dd9a22',
-  linen: '#e9d7b4',
-  plum: '#33163f',
   rose: '#e0567a',
   leaf: '#4f8a4a',
   night: '#251019',
@@ -27,7 +25,7 @@ export interface Work {
   group: THREE.Group;
   stitches: Threads;
   /** Patches drop in from above before they are sewn */
-  patch?: {pivot: THREE.Vector3; shadow: THREE.Mesh; tilt: number; w: number; h: number};
+  patch?: {pivot: THREE.Vector3; shadow: THREE.Mesh; tilt: number; w: number; h: number; round?: boolean};
   at(p: number): {x: number; y: number};
   first: Pt;
   last: Pt;
@@ -175,6 +173,7 @@ function patch(o: {
   edge: string;
   layers: (x: number, y: number) => Layer[];
   fine?: number;
+  round?: boolean;
   /** Leave out the running stitch inside the edge */
   bare?: boolean;
 }): Work {
@@ -219,7 +218,7 @@ function patch(o: {
   w.group.clear();
   w.group.position.copy(pivot);
   w.group.add(held);
-  w.patch = {pivot, shadow, tilt: o.rot < 0 ? -1 : 1, w: o.w, h: o.h};
+  w.patch = {pivot, shadow, tilt: o.rot < 0 ? -1 : 1, w: o.w, h: o.h, round: o.round};
   return w;
 }
 
@@ -469,77 +468,78 @@ function seal(x: number, y: number, R: number): Layer[] {
 
 type Paint = (c: CanvasRenderingContext2D, w: number, h: number) => void;
 
-function panel(cx: number, cy: number, w: number, h: number, base: string, paint: Paint) {
+/** Cloth cut to one of the bag's shapes. `zips` are where zip tape is let in, `holes` what will cover it. */
+function panel(b: Box, base: string, paint: Paint, zips: Pt[][] = [], holes: Box[] = []) {
+  const w = b.w * 2;
+  const h = b.h * 2;
   const ppu = Math.min(64, 2048 / w);
   const [el, c] = canvas(w * ppu, h * ppu);
   c.scale(ppu, ppu);
+  const trail = (line: Pt[], closed: boolean) => {
+    c.beginPath();
+    for (const [x, y] of line) c.lineTo(x - b.x + b.w, b.y + b.h - y);
+    if (closed) c.closePath();
+  };
+  const tint = (widths: [number, string][]) => {
+    for (const [width, style] of widths) {
+      c.lineWidth = width;
+      c.strokeStyle = style;
+      c.stroke();
+    }
+  };
+  c.save();
+  trail(rim(b), true);
+  c.clip();
   c.fillStyle = base;
   c.fillRect(0, 0, w, h);
   paint(c, w, h);
   // Seams sit lower than the cloth around them
-  const D = 0.5;
-  const sides: [number, number, number, number, number[]][] = [
-    [0, 0, D, h, [0, 0, D, 0]],
-    [w - D, 0, D, h, [w, 0, w - D, 0]],
-    [0, 0, w, D, [0, 0, 0, D]],
-    [0, h - D, w, D, [0, h, 0, h - D]],
-  ];
-  for (const [x, y, gw, gh, [a, b, d, e]] of sides) {
-    const g = c.createLinearGradient(a, b, d, e);
-    g.addColorStop(0, 'rgba(15,0,8,.6)');
-    g.addColorStop(1, 'rgba(15,0,8,0)');
-    c.fillStyle = g;
-    c.fillRect(x, y, gw, gh);
+  c.lineJoin = 'round';
+  const sunk: [number, string][] = [0.35, 0.7, 1.1, 1.6].map((k) => [k, 'rgba(4,4,6,.2)']);
+  trail(rim(b), true);
+  tint(sunk);
+  for (const o of holes) {
+    trail(rim(o), true);
+    tint(sunk);
   }
-  return cloth({cx, cy, w, h, print: el});
+  for (const z of zips) {
+    trail(z, false);
+    tint([[1.5, 'rgba(4,4,6,.3)'], [1.1, '#0d0e10']]);
+  }
+  c.restore();
+  c.globalCompositeOperation = 'destination-out';
+  for (const o of holes) {
+    trail(rim(o, 0.2), true);
+    c.fill();
+  }
+  return cloth({cx: b.x, cy: b.y, w, h, print: el, cut: true});
 }
 
-const bands = (color: string, at: number[]): Paint => (c, w, h) => {
-  c.fillStyle = color;
-  for (const y of at) {
-    c.fillRect(0, y, w, 0.07);
-    c.fillRect(0, h - y - 0.07, w, 0.07);
-  }
+/** Bright panels down both sides of the lid, narrowing to a line over the top. */
+const flash: Paint = (c) => {
+  const inner = arch(LID, -0.9, -5.2);
+  const outer = walk(inner, 0.4).map(({p: [x, y], d}): Pt => {
+    const k = 0.35 + 2.9 * Math.min(1, Math.max(0, (13 - y) / 15)) ** 1.3;
+    return [x - d[1] * k, y + d[0] * k];
+  });
+  c.beginPath();
+  for (const [x, y] of [...inner, ...outer.reverse()]) c.lineTo(x - BODY.x + BODY.w, BODY.y + BODY.h - y);
+  c.closePath();
+  c.fillStyle = ACCENT;
+  c.fill();
 };
 
-/** Bandhani: rings of tiny tied dots. */
-const bandhani: Paint = (c, w, h) => {
-  c.fillStyle = '#fff2cf';
-  const dot = (x: number, y: number) =>
-    ellipse(x + (Math.random() - 0.5) * 0.05, y + (Math.random() - 0.5) * 0.05, 0.055 + Math.random() * 0.025, 0.065)(c);
-  for (let i = 0; i < w / 3.1; i++)
-    for (let j = 0; j < h / 3.1; j++) {
-      const x = i * 3.1 + (j % 2) * 1.55 + 0.6;
-      const y = j * 3.1 + 0.9;
-      dot(x, y);
-      for (const [r, n] of [[0.32, 6], [0.62, 12]])
-        for (let k = 0; k < n; k++) dot(x + Math.cos((k / n) * 6.283) * r, y + Math.sin((k / n) * 6.283) * r);
-    }
-};
-
-/** Small block printed sprigs. */
-const sprigs: Paint = (c, w, h) => {
-  for (let i = 0; i < w / 2; i++)
-    for (let j = 0; j < h / 2; j++) {
-      c.save();
-      c.translate(i * 2 + (j % 2) + 0.4, j * 2 + 0.7);
-      c.rotate((i * 7 + j * 3) % 2 ? 0.2 : -0.15);
-      c.globalAlpha = 0.34;
-      c.fillStyle = '#a8364a';
-      for (let k = 0; k < 5; k++) ellipse(Math.cos(k * 1.257) * 0.13, Math.sin(k * 1.257) * 0.13, 0.1, 0.065, k * 1.257)(c);
-      c.fillStyle = '#4c6d45';
-      ellipse(0.12, 0.38, 0.17, 0.05, 1)(c);
-      ellipse(-0.1, 0.44, 0.15, 0.05, -1)(c);
-      c.restore();
-    }
-};
-
-const checks: Paint = (c, w, h) => {
-  c.globalAlpha = 0.16;
-  c.fillStyle = '#e9b9d6';
-  for (let x = 0.9; x < w; x += 1.8) for (const d of [0, 0.14]) c.fillRect(x + d, 0, 0.05, h);
-  for (let y = 0.9; y < h; y += 1.8) for (const d of [0, 0.14]) c.fillRect(0, y + d, w, 0.05);
-  c.globalAlpha = 1;
+/** A band of webbing down the front of the pocket. */
+const BAND = [-6, -1.8];
+const band: Paint = (c, w, h) => {
+  const x = BAND[0] + w / 2;
+  const wide = BAND[1] - BAND[0];
+  c.fillStyle = 'rgba(0,0,0,.35)';
+  c.fillRect(x - 0.15, 0, wide + 0.3, h);
+  c.fillStyle = '#17181b';
+  c.fillRect(x, 0, wide, h);
+  c.fillStyle = '#2d2f35';
+  for (let y = 0; y < h; y += 0.3) c.fillRect(x + 0.12, y, wide - 0.24, 0.14);
 };
 
 /* ---------------------------------- quilt ---------------------------------- */
@@ -548,40 +548,48 @@ export type SpotId = 'shaw' | 'graviton' | 'iicpc' | 'deans' | 'cpi' | 'iitgn' |
 export type WorkId = SpotId | 'name' | 'hello' | 'hem';
 
 export const SPOT: Record<SpotId, Pt> = {
-  shaw: [24, 3],
-  graviton: [26, -3.2],
-  iicpc: [39.8, -15.4],
-  deans: [32, -17],
-  cpi: [24.6, -15],
-  iitgn: [-4.7, -16],
-  bloom: [-4.9, -32],
-  watchdog: [9.6, -31.8],
+  shaw: [-9.4, -12.4],
+  graviton: [9.2, -12.8],
+  iicpc: [14.3, -27.9],
+  deans: [6.1, -28.9],
+  cpi: [-2, -26.8],
+  iitgn: [-11.5, -28.3],
+  bloom: [-13.2, -46.4],
+  watchdog: [-3.4, -46.4],
 };
 
 export function makeQuilt(scene: THREE.Scene) {
   scene.add(
-    panel(0, 0, 24, 15, C.maroon, bands('#c98a2a', [0.75, 0.95, 1.3])),
-    panel(29.5, 0, 35, 15, C.ink, bands('#3f8794', [0.75, 1.0, 1.1, 1.35])),
-    panel(29.5, -16, 35, 17, '#c8382c', bandhani),
-    panel(0, -16, 24, 17, C.linen, sprigs),
-    panel(2.5, -32, 29, 15, C.plum, checks),
-    panel(32, -32, 30, 15, C.maroon, bands('#c98a2a', [0.75, 0.95, 1.3])),
+    panel(BODY, '#25272c', flash, [ZIPS.lid, ZIPS.pocket], [LID, POCKET]),
+    panel(LID, '#292b30', () => {}),
+    panel(POCKET, '#2b2d33', band),
   );
+  const bag = makeBag(scene);
 
-  // Seams between the pieces, and a bound edge round the outside
-  const seam = (a: Pt, b: Pt) => [...across([a, b], 0.5, 0.62, false, 0.75), ...across([a, b], 0.5, 0.62, false, -0.75)];
-  const gold = new THREE.Color(C.gold);
+  // Bound edges on the raised parts, and tonal stitching inside them
+  const tonal = new THREE.Color('#43474f');
   const trim = threads(
     [
-      ...seam([12, 7.2], [12, -24.2]),
-      ...seam([-11.7, -7.5], [46.7, -7.5]),
-      ...seam([-11.7, -24.5], [46.7, -24.5]),
-      ...seam([17, -24.8], [17, -39.2]),
-      ...across([[-12, 7.5], [47, 7.5], [47, -39.5], [-12, -39.5]], 0.16, 0.6, true, 0),
-    ].map((seg) => ({seg, r: 0.07, high: 0.12, color: gold, lift: 0})),
-    {metal: 0.5, detail: [5, 4]},
+      ...[LID, POCKET].flatMap((b) => across(rim(b, 0.1), 0.15, 0.4, true, 0)).map((seg) => ({seg, r: 0.07, high: 0.12})),
+      ...[...[LID, POCKET].map((b) => rim(b, 1.5)), ...BAND.map((x, i): Pt[] => [[x + (i ? -0.3 : 0.3), -19], [x + (i ? -0.3 : 0.3), -54]])]
+        .flatMap((l) => running(l, 0.42, 0.2))
+        .map((seg) => ({seg, r: 0.045, high: 0.08})),
+    ].map((s) => ({...s, color: tonal, lift: 0})),
+    {detail: [5, 4]},
   );
-  scene.add(trim.mesh);
+  // Zip teeth, reaching across from alternate sides
+  const steel = new THREE.Color('#565b64');
+  const teeth = threads(
+    Object.values(ZIPS).flatMap((z) =>
+      walk(z, 0.2).map(({p: [x, y], d}, i) => {
+        const a = i % 2 ? -0.3 : -0.08;
+        const b = i % 2 ? 0.08 : 0.3;
+        return {seg: [x - d[1] * a, y + d[0] * a, x - d[1] * b, y + d[0] * b] as Seg, r: 0.08, high: 0.1, color: steel, lift: 0.02};
+      }),
+    ),
+    {metal: 0.9, detail: [3, 4]},
+  );
+  scene.add(trim.mesh, teeth.mesh);
 
   const zari: Spin = {metal: 0.55, detail: [8, 6]};
   const label = (id: 'shaw' | 'graviton', w: number, h: number, rot: number, color: string, edge: string, layers: (x: number, y: number) => Layer[]) =>
@@ -607,12 +615,12 @@ export function makeQuilt(scene: THREE.Scene) {
       {...zari, soft: 0.02},
     ),
     shaw: label('shaw', 14, 4.6, 0.045, C.cream, '#7c1230', (x, y) => shawLogo(x, y, 11.8)),
-    graviton: label('graviton', 13.4, 5.8, -0.05, C.marigold, '#12333d', (x, y) => [
+    graviton: label('graviton', 13.4, 5.8, -0.05, C.marigold, '#2b7f93', (x, y) => [
       ...gravitonLogo(x - 4.15, y, 1.75),
       {segs: lettering(GRAVITON, [366, 98], x + 1.85, y, 0.0196, 0.03), color: '#1a1d22', r: 0.023, high: 0.06, flat: true},
     ]),
     iicpc: patch({
-      at: SPOT.iicpc, w: 7.8, h: 7.8, rot: 0.06, shape: ellipse(0, 0, 3.9, 3.9), color: '#f7eedb', edge: '#1b171c',
+      at: SPOT.iicpc, w: 7.8, h: 7.8, rot: 0.06, round: true, shape: ellipse(0, 0, 3.9, 3.9), color: '#f7eedb', edge: '#c22c46',
       layers: (x, y) => [
         ...iicpcLogo(x, y + 0.65, 3.1),
         {segs: cursive('Regionalist', {x: x + 0.05, y: y - 2.45, width: 3.5}), color: '#b3243c', r: 0.024, high: 0.06, flat: true},
@@ -629,23 +637,23 @@ export function makeQuilt(scene: THREE.Scene) {
       ],
     }),
     cpi: patch({
-      at: SPOT.cpi, w: 6.6, h: 6.6, rot: 0.1, shape: ellipse(0, 0, 3.3, 3.3), color: C.maroon, edge: C.cream,
+      at: SPOT.cpi, w: 6.6, h: 6.6, rot: 0.1, round: true, shape: ellipse(0, 0, 3.3, 3.3), color: C.maroon, edge: C.cream,
       layers: (x, y) => [
         {segs: cursive('9.34', {x: x - 0.1, y: y - 0.55, width: 4.3}), color: C.gold, r: 0.036, high: 0.1},
         {segs: cursive('out of ten', {x, y: y - 1.85, width: 2.6}), color: C.cream, r: 0.02, high: 0.05},
       ],
     }),
     iitgn: patch({
-      at: SPOT.iitgn, w: 12.8, h: 12.8, rot: 0.02, shape: ellipse(0, 0, 6.4, 6.4), color: '#fbf5e6', edge: '#1287c4', bare: true, fine: 0.5,
-      layers: (x, y) => seal(x, y, 6.4),
+      at: SPOT.iitgn, w: 11.2, h: 11.2, rot: 0.02, round: true, shape: ellipse(0, 0, 5.6, 5.6), color: '#fbf5e6', edge: '#1287c4', bare: true, fine: 0.5,
+      layers: (x, y) => seal(x, y, 5.6),
     }),
     bloom: tile('bloom', -0.05, '#1e4a45', C.gold, flower),
     watchdog: tile('watchdog', 0.05, '#d8a13a', '#7c1230', dog),
-    hello: work([{segs: cursive('Say hello', {x: 32.2, y: -33.6, size: 6.6}), color: C.gold, r: 0.05, high: 0.13}], zari),
+    hello: work([{segs: cursive('Say hello', {x: 10.7, y: -47.2, size: 5.4}), color: C.gold, r: 0.05, high: 0.13}], zari),
     hem: work(
       [
         {
-          segs: [...running([[46.2, -38.6], [-11.2, -38.6]], 0.5, 0.26), ...across(spiral(-11.2, -38.6, 0.42), 0.07, 0.2, false)],
+          segs: [...running([[17, -52.2], [-17, -52.2]], 0.5, 0.26), ...across(spiral(-17, -52.2, 0.42), 0.07, 0.2, false)],
           color: C.gold,
           r: 0.08,
           high: 0.16,
@@ -661,26 +669,31 @@ export function makeQuilt(scene: THREE.Scene) {
     // The thread dives under a patch rather than running across it
     const clear = ([x0, y0, x1, y1]: Seg) =>
       [works[a].patch, works[b].patch].every(
-        (p) => !p || Math.abs((x0 + x1) / 2 - p.pivot.x) > p.w / 2 + 0.1 || Math.abs((y0 + y1) / 2 - p.pivot.y) > p.h / 2 + 0.1,
+        (p) => {
+          if (!p) return true;
+          const dx = Math.abs((x0 + x1) / 2 - p.pivot.x);
+          const dy = Math.abs((y0 + y1) / 2 - p.pivot.y);
+          return p.round ? Math.hypot(dx, dy) > p.w / 2 + 0.3 : dx > p.w / 2 + 0.1 || dy > p.h / 2 + 0.1;
+        },
       );
     return work([{segs: running(curve([works[a].last, ...mid, end]), 0.52, 0.28).filter(clear), color: C.gold, r: 0.075, high: 0.15}], zari);
   };
   const paths = {
-    shaw: via('name', 'shaw', [11.2, -4.3], [10.2, -6], [4, -6.1], [-2.4, -5.6], [-1.5, -4.9], [3, -5.8], [12, -4.6], [15.5, -0.5], [14.2, 2.6], [17, 3.4]),
-    graviton: via('shaw', 'graviton', [33.8, 3.6], [34.9, 1.2], [33.6, -0.4], [34.6, -2]),
-    iicpc: via('graviton', 'iicpc', [34.8, -5.6], [39, -7], [41.4, -9.4]),
-    deans: via('iicpc', 'deans', [41, -21], [36.6, -22], [34.8, -18.6]),
-    cpi: via('deans', 'cpi', [28.2, -21.2], [25.4, -21.4], [25.6, -18]),
-    iitgn: via('cpi', 'iitgn', [19, -18.6], [14, -13.6], [7, -11.2], [3, -14]),
-    bloom: via('iitgn', 'bloom', [-3, -23], [-7, -23.6], [-10.6, -25.6], [-10.5, -28], [-9.2, -29.8]),
-    watchdog: via('bloom', 'watchdog', [0, -36.9], [2.4, -37.2], [3.4, -33.6], [5, -32]),
-    hello: via('watchdog', 'hello', [15.5, -30], [18.8, -27.6], [21.4, -29.4], [21, -32.8]),
-    hem: via('hello', 'hem', [44, -32.4], [45.8, -35]),
+    shaw: via('name', 'shaw', [11.2, -4.3], [10.2, -6.2], [4, -6.5], [-3, -6], [-11, -6.6], [-18, -8], [-18.4, -11]),
+    graviton: via('shaw', 'graviton', [-1.4, -14.6], [0.4, -15.4], [0.7, -11.6]),
+    iicpc: via('graviton', 'iicpc', [16.9, -14.4], [17, -17], [17, -20], [16, -23]),
+    deans: via('iicpc', 'deans', [14, -33.6], [11, -34], [9.9, -32.2]),
+    cpi: via('deans', 'cpi', [5, -33.4], [2.4, -33.2], [1, -30.8]),
+    iitgn: via('cpi', 'iitgn', [-2.2, -31.8], [-3.8, -33.5], [-5.8, -32.4]),
+    bloom: via('iitgn', 'bloom', [-6.2, -34], [-5.8, -37.2], [-7.2, -40.4], [-9.6, -41.8]),
+    watchdog: via('bloom', 'watchdog', [-10, -51.2], [-8.2, -51], [-8.3, -47.6]),
+    hello: via('watchdog', 'hello', [1.6, -43.4], [3, -42.4], [4.2, -44.2], [3, -47]),
+    hem: via('hello', 'hem', [18, -48], [18.4, -50.6]),
   };
 
   for (const w of [...Object.values(works), ...Object.values(paths)]) {
     if (w.patch) scene.add(w.patch.shadow);
     scene.add(w.group);
   }
-  return {works, paths};
+  return {works, paths, swing: bag.swing};
 }

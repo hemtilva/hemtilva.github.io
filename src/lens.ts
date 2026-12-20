@@ -51,7 +51,7 @@ export function makeLens(renderer: THREE.WebGLRenderer, camera: THREE.Perspectiv
         vec2 q = vUv - .5;
         col *= 1. - dot(q,q)*.62;
         col += (hash(gl_FragCoord.xy + fract(uT)*61.) - .5)*.012;
-        gl_FragColor = vec4(mix(vec3(.2,.012,.035), col, uFade), 1.);
+        gl_FragColor = vec4(mix(vec3(.008,.0085,.01), col, uFade), 1.);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`,

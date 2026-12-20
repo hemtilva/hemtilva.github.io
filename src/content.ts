@@ -1,4 +1,4 @@
-// Everything the site says lives in this file. Edit here; the cloth follows.
+// Everything the site says lives in this file. Edit here; the bag follows.
 
 export type StopId =
   | 'hem' | 'shaw' | 'graviton' | 'iicpc' | 'deans' | 'cpi' | 'iitgn'
@@ -84,7 +84,7 @@ export const STOPS: Stop[] = [
     id: 'hello',
     menu: 'Contact',
     title: 'Say hello',
-    text: 'That’s the whole cloth. If you’d like to talk, write to me.',
+    text: 'That’s everything I carry. If you’d like to talk, write to me.',
     links: [
       {label: 'hemytilva@gmail.com', href: 'mailto:hemytilva@gmail.com'},
       {label: 'GitHub', href: 'https://github.com/hemtilva'},

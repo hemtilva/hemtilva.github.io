@@ -12,6 +12,30 @@ export const shared = {
   uPoke: {value: new THREE.Vector3(0, 0, 0)},
 };
 
+/** A rounded box on the front of the bag: centre, half size, corner radii, how far it stands out and over what width. */
+export interface Box {
+  x: number; y: number; w: number; h: number; top: number; low: number; up: number; slope: number;
+}
+export const BODY: Box = {x: 0, y: -19.75, w: 24, h: 36.75, top: 13.5, low: 3.5, up: 7, slope: 7.5};
+export const LID: Box = {x: 0, y: 3.2, w: 19.3, h: 11.6, top: 9, low: 9, up: 2, slope: 2.6};
+export const POCKET: Box = {x: 0, y: -36.4, w: 21, h: 18.7, top: 7, low: 4, up: 3.6, slope: 3};
+
+/** The bag narrows to its shoulders and a little to its foot: how wide it is at a height, against its widest. */
+export function girth(y: number): number {
+  const u = (y + 36) / (y > -36 ? 53 : 20.5);
+  return 1 - (y > -36 ? 0.17 : 0.05) * u * u;
+}
+
+/** Height of one box: nothing outside, full once `slope` in from the edge */
+function swell(b: Box, x: number, y: number): number {
+  const r = y > b.y ? b.top : b.low;
+  const qx = Math.abs(x / girth(y) - b.x) - b.w + r;
+  const qy = Math.abs(y - b.y) - b.h + r;
+  const d = Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - r;
+  const t = 1 - Math.min(1, Math.max(0, -d / b.slope));
+  return b.up * (1 - t * t);
+}
+
 /** Keep in step with FOLD below. */
 export function fold(x: number, y: number): number {
   const {sin, exp} = Math;
@@ -25,19 +49,35 @@ export function fold(x: number, y: number): number {
     0.06 * sin(x * 0.9 + y * 0.55 + sin(y * 0.7)) +
     0.035 * sin(y * 1.3 - x * 0.6 + 1.1 * sin(x * 0.5)) +
     0.26 * crease * crease * crease +
-    0.05 * sin(x * 0.35 + t * 0.6) * sin(y * 0.3 + t * 0.45) -
+    0.05 * sin(x * 0.35 + t * 0.6) * sin(y * 0.3 + t * 0.45) +
+    swell(BODY, x, y) - BODY.up - 0.0075 * x * x -
+    0.009 * Math.max(0, y + 6) ** 2 - 0.007 * Math.max(0, -42 - y) ** 2 +
+    swell(LID, x, y) +
+    swell(POCKET, x, y) -
     p.z * exp(-((x - p.x) ** 2 + (y - p.y) ** 2) / 2.6)
   );
 }
 
+const num = (n: number) => n.toFixed(4);
+const SWELL = (b: Box) => `swell(s - vec2(${num(b.x)},${num(b.y)}), vec2(${num(b.w)},${num(b.h)}), ${num(b.top)}, ${num(b.low)}, ${num(b.up)}, ${num(b.slope)})`;
 const FOLD = /* glsl */ `
+float swell(vec2 p, vec2 b, float top, float low, float up, float slope){
+  float r = p.y > 0. ? top : low;
+  vec2 q = abs(p) - b + r;
+  float t = 1. - clamp((r - length(max(q, 0.)) - min(max(q.x, q.y), 0.))/slope, 0., 1.);
+  return up*(1. - t*t);
+}
 uniform float uTime; uniform vec3 uPoke;
 float fold(vec2 p){
   float g = sin(p.x*.16 + p.y*.23 + .9*sin(p.y*.19 + 1.)), c = 1. - sqrt(g*g + .012);
   vec2 q = p - uPoke.xy;
+  // The top rolls back, the foot tucks under, and the sides draw in as girth() says
+  float lean = max(0., p.y + 6.), tuck = max(0., -42. - p.y);
+  vec2 s = vec2(p.x/(p.y > -36. ? 1. - .17*(p.y + 36.)*(p.y + 36.)/2809. : 1. - .05*(p.y + 36.)*(p.y + 36.)/420.25), p.y);
   return .3*sin(p.x*.21 + 1.3*sin(p.y*.17) + .5) + .22*sin(p.y*.33 - p.x*.12 + 2.)
     + .06*sin(p.x*.9 + p.y*.55 + sin(p.y*.7)) + .035*sin(p.y*1.3 - p.x*.6 + 1.1*sin(p.x*.5))
     + .26*c*c*c + .05*sin(p.x*.35 + uTime*.6)*sin(p.y*.3 + uTime*.45)
+    + ${SWELL(BODY)} - ${num(BODY.up)} - .0075*p.x*p.x - .009*lean*lean - .007*tuck*tuck + ${SWELL(LID)} + ${SWELL(POCKET)}
     - uPoke.z*exp(-dot(q,q)/2.6);
 }`;
 
@@ -118,6 +158,7 @@ let weave: THREE.DataTexture;
 export const initFabric = (aniso: number) => {
   weave = weaveTexture(aniso);
 };
+export const weaveMap = () => weave;
 
 /** A rectangle of cloth in world coordinates, coloured by a drawn print. */
 export function cloth(o: {
@@ -130,15 +171,17 @@ export function cloth(o: {
   lift?: number;
   scale?: number;
   grid?: number;
+  /** The print has a shape of its own */
+  cut?: boolean;
 }): THREE.Mesh {
   const g = new THREE.PlaneGeometry(o.w, o.h, Math.ceil(o.w * (o.grid ?? 5)), Math.ceil(o.h * (o.grid ?? 5)));
   g.rotateZ(o.rot ?? 0);
   g.translate(o.cx, o.cy, 0);
-  g.boundingSphere = new THREE.Sphere(new THREE.Vector3(o.cx, o.cy, 0), Math.hypot(o.w, o.h) / 2 + 3);
+  g.boundingSphere = new THREE.Sphere(new THREE.Vector3(o.cx, o.cy, 0), Math.hypot(o.w, o.h) / 2 + 6);
   const map = new THREE.CanvasTexture(o.print);
   map.colorSpace = THREE.SRGBColorSpace;
   map.anisotropy = 8;
-  const cut = !!o.lift;
+  const cut = o.cut ?? !!o.lift;
   const uniforms: Uniforms = {
     ...shared,
     uWeave: {value: weave},
@@ -193,7 +236,21 @@ export function cloth(o: {
   );
   const mesh = new THREE.Mesh(g, mat);
   mesh.receiveShadow = true;
-  if (cut) mesh.renderOrder = -1;
+  if (o.lift) mesh.renderOrder = -1;
+  else {
+    // The bag's own cloth throws a shadow; patches have a painted one
+    mesh.castShadow = true;
+    mesh.customDepthMaterial = splice(
+      new THREE.MeshDepthMaterial({map, alphaTest: cut ? 0.5 : 0, side: THREE.DoubleSide}),
+      'clothDepth',
+      uniforms,
+      [
+        ['#include <common>', `#include <common>\n${FOLD}`],
+        ['#include <begin_vertex>', 'vec3 transformed = vec3(position.xy, fold(position.xy));'],
+      ],
+      [],
+    );
+  }
   return mesh;
 }
 
@@ -211,7 +268,7 @@ export function shade(o: {cx: number; cy: number; w: number; h: number; rot?: nu
       opacity: o.alpha,
       depthWrite: false,
       polygonOffset: true,
-      polygonOffsetFactor: -2,
+      polygonOffsetFactor: -0.4,
       polygonOffsetUnits: -2,
     }),
     'shade',
@@ -306,7 +363,7 @@ export function threads(list: Stitch[], o: {metal?: number; soft?: number; detai
   g.setAttribute('iCol', new THREE.InstancedBufferAttribute(col, 3));
   g.instanceCount = n;
   const c = box.getCenter(new THREE.Vector2());
-  g.boundingSphere = new THREE.Sphere(new THREE.Vector3(c.x, c.y, 0), box.getSize(v).length() / 2 + 3);
+  g.boundingSphere = new THREE.Sphere(new THREE.Vector3(c.x, c.y, 0), box.getSize(v).length() / 2 + 6);
 
   const prog = {value: 1};
   const uniforms: Uniforms = {...shared, uProg: prog, uSoft: {value: o.soft ?? Math.min(0.5, 70 / n)}};

@@ -1,6 +1,7 @@
 // The timeline: what is being sewn, and where the camera stands.
 import * as THREE from 'three';
 import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
+import {FLOOR} from './bag';
 import type {StopId} from './content';
 import {fold, initFabric, scale, shared} from './fabric';
 import {makeLens} from './lens';
@@ -28,17 +29,17 @@ const spot = (id: SpotId, w: number, h: number, yaw: number, pitch: number, roll
 type Place = Exclude<StopId, 'hem'>;
 const ORDER: Place[] = ['shaw', 'graviton', 'iicpc', 'deans', 'cpi', 'iitgn', 'bloom', 'watchdog', 'hello'];
 
-const OPENING = shot(0, -0.1, 23, 14.6, 0, 0.12);
+const OPENING = shot(0, -0.1, 23, 14.6, 0, -0.2);
 const VIEWS: Record<Place, Shot> = {
   shaw: spot('shaw', 15, 6, -0.22, 0.3, 0.03, 1),
-  graviton: spot('graviton', 14.5, 7, 0.25, 0.28, -0.03, -1),
+  graviton: shot(SPOT.graviton[0] + 0.65, SPOT.graviton[1], 15.4, 7, 0.14, 0.28, -0.03, 1),
   iicpc: spot('iicpc', 8.4, 8.6, 0.28, 0.26, 0.04, -1),
   deans: spot('deans', 8.4, 7.4, -0.2, 0.34, -0.05, -1),
   cpi: spot('cpi', 7.8, 8, 0.24, 0.24, 0.05, -1),
-  iitgn: spot('iitgn', 13.6, 12.6, -0.16, 0.22, -0.02, 1),
+  iitgn: spot('iitgn', 12.2, 11.4, -0.12, 0.22, 0.02, -1),
   bloom: spot('bloom', 9.8, 9.8, -0.24, 0.26, 0.03, 1),
   watchdog: spot('watchdog', 9.8, 9.8, 0.2, 0.28, -0.04, 1),
-  hello: shot(17.5, -16, 60, 49, 0, 0, 0, 1),
+  hello: shot(4, -18.2, 74, 82, 0.36, -0.12, 0, 1),
 };
 
 /** The sewing's own length in screens, and the moment in it (0 to 1) where each stop rests. */
@@ -132,14 +133,40 @@ export async function createStage(canvas: HTMLCanvasElement, calm: boolean): Pro
   rim.position.set(30, -20, 14);
   scene.add(sun, sun.target, rim);
 
-  const table = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), new THREE.MeshStandardMaterial({color: '#d9c6a4', roughness: 1}));
-  table.position.z = -1;
-  table.receiveShadow = true;
-  table.renderOrder = 1;
-  scene.add(table);
+  // A studio sweep: the floor curves up into the wall behind
+  const sweep = new THREE.PlaneGeometry(1400, 1, 1, 40);
+  {
+    const p = sweep.attributes.position;
+    const R = 90;
+    const Z0 = -90;
+    for (let i = 0; i < p.count; i++) {
+      const k = 40 - Math.floor(i / 2);
+      const a = clamp((k - 1) / 38, 0, 1) * (Math.PI / 2);
+      const y = k === 40 ? 600 : FLOOR + R - Math.cos(a) * R;
+      p.setXYZ(i, p.getX(i), y, k === 0 ? 300 : Z0 - Math.sin(a) * R);
+    }
+    sweep.computeVertexNormals();
+  }
+  const studio = new THREE.Mesh(sweep, new THREE.MeshStandardMaterial({color: '#d9c6a4', roughness: 1}));
+  studio.receiveShadow = true;
+  studio.renderOrder = 1;
+  scene.add(studio);
+  // Where the bag meets the floor, hardly any light gets in
+  const [dark, dc] = [document.createElement('canvas'), 256];
+  dark.width = dark.height = dc;
+  const pen = dark.getContext('2d')!;
+  pen.filter = 'blur(16px)';
+  pen.fillRect(50, 62, 156, 132);
+  const contact = new THREE.Mesh(
+    new THREE.PlaneGeometry(76, 38).rotateX(-Math.PI / 2),
+    new THREE.MeshBasicMaterial({map: new THREE.CanvasTexture(dark), color: '#2a1608', transparent: true, opacity: 0.7, depthWrite: false}),
+  );
+  contact.position.set(0, FLOOR + 0.06, -13.5);
+  contact.renderOrder = 2;
+  scene.add(contact);
 
   const t0 = performance.now();
-  const {works, paths} = makeQuilt(scene);
+  const {works, paths, swing} = makeQuilt(scene);
   const sewn = performance.now() - t0;
 
   /* ---------------------------- timeline ---------------------------- */
@@ -166,9 +193,9 @@ export async function createStage(canvas: HTMLCanvasElement, calm: boolean): Pro
       const d = lerp(c, 1, 0.25);
       acts.push({from: c, to: d, work: paths.hem}, {from: d, to: 0.992, work: works.hem});
       keys.push(
-        {t: b, s: shot(26, -32, 15, 7, -0.3, 0.6, 0.06)},
-        {t: c, s: shot(32.5, -32.4, 25, 12, 0.16, 0.38, -0.02)},
-        {t: lerp(c, 1, 0.28), s: shot(41, -36.5, 11, 6, 0.4, 0.72, 0.1)},
+        {t: b, s: shot(6, -46, 14, 7, -0.3, 0.6, 0.06)},
+        {t: c, s: shot(11.2, -46.4, 23, 11, 0.16, 0.38, -0.02)},
+        {t: lerp(c, 1, 0.28), s: shot(12, -51, 12, 6, 0.4, 0.72, 0.1)},
         {t: 0.985, s: VIEWS.hello},
         {t: 1.001, s: VIEWS.hello},
       );
@@ -188,7 +215,7 @@ export async function createStage(canvas: HTMLCanvasElement, calm: boolean): Pro
     }
   });
 
-  const camera = new THREE.PerspectiveCamera(32, 1, 0.3, 260);
+  const camera = new THREE.PerspectiveCamera(32, 1, 0.5, 700);
   const lens = makeLens(renderer, camera);
   const CH = ['x', 'y', 'd', 'yaw', 'pitch', 'roll', 'ox', 'oy'] as const;
   let sample: (t: number) => Record<(typeof CH)[number], number>;
@@ -262,7 +289,7 @@ export async function createStage(canvas: HTMLCanvasElement, calm: boolean): Pro
     const fresh = now < 0;
     now = fresh || calm ? goal : lerp(now, goal, 1 - Math.exp(-dt * 5.2));
     if (Math.abs(now - goal) < 1e-5) now = goal;
-    if (!calm) shared.uTime.value += dt;
+    if (!calm) swing((shared.uTime.value += dt));
     intro = now > 0.012 ? 1 : Math.min(1, intro + dt / 4.2);
     // Small steps, as when reading, do not count as moving
     const gap = Math.abs(now - goal);
@@ -313,7 +340,7 @@ export async function createStage(canvas: HTMLCanvasElement, calm: boolean): Pro
     const pitch = c.pitch - mouse.y * 0.04 * sway + near * 0.5;
     const d = c.d * (1 - near * 0.42);
     look.set(lerp(c.x, tip.x, near * 0.7), lerp(c.y, tip.y, near * 0.55), 0);
-    look.z = fold(look.x, look.y) * 0.6;
+    look.z = fold(look.x, look.y);
     camera.position
       .set(Math.sin(yaw) * Math.cos(pitch), -Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch))
       .multiplyScalar(d)
@@ -323,7 +350,9 @@ export async function createStage(canvas: HTMLCanvasElement, calm: boolean): Pro
     camera.setViewOffset(innerWidth, innerHeight, c.ox * innerWidth, c.oy * innerHeight, innerWidth, innerHeight);
     camera.updateMatrixWorld();
     lens.uniforms.uFocus.value = d;
-    lens.uniforms.uOpen.value = smoothstep(Math.abs(pitch) + Math.abs(yaw) * 0.4, 0.16, 0.7) + 0.25;
+    // Stepping back at the end, the whole bag is sharp
+    const open = smoothstep(Math.abs(pitch) + Math.abs(yaw) * 0.4, 0.16, 0.7) * (1 - smoothstep(now, 0.94, 0.985));
+    lens.uniforms.uOpen.value = open + 0.25;
 
     /* the cloth gives under the pointer */
     ray.setFromCamera(mouse, camera);
@@ -334,11 +363,13 @@ export async function createStage(canvas: HTMLCanvasElement, calm: boolean): Pro
       press *= Math.exp(-dt * 0.9);
     }
 
-    const reach = clamp(d * 0.62, 5, 46);
+    const reach = clamp(d * 0.62, 5, 62);
     sun.target.position.copy(look);
-    sun.position.set(look.x - 26, look.y + 24, 21);
+    // The light climbs as the bag comes into view, so its shadow falls short
+    const up = smoothstep(now, 0.93, 0.985);
+    sun.position.set(look.x - lerp(26, 22, up), look.y + lerp(24, 44, up), lerp(21, 32, up));
     if (Math.abs(sun.shadow.camera.top - reach) > reach * 0.04) {
-      Object.assign(sun.shadow.camera, {left: -reach, right: reach, top: reach, bottom: -reach, near: 1, far: 100});
+      Object.assign(sun.shadow.camera, {left: -reach, right: reach, top: reach, bottom: -reach, near: 1, far: 150});
       sun.shadow.camera.updateProjectionMatrix();
       sun.shadow.normalBias = reach * 0.0016;
       sun.shadow.bias = -0.0004;
