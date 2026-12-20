@@ -72,6 +72,8 @@ const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const root = document.documentElement;
 
 async function start() {
+  // The stage needs this font: fetch both at once
+  document.fonts.load('60px Sacramento', 'Hem').catch(() => {});
   const {createStage, LENGTH, SEAT} = await import('./stage');
   const stage = await createStage(document.querySelector('canvas')!, calm);
   document.querySelector<HTMLElement>('#track')!.style.height = `${(LENGTH + 1) * 100}vh`;
