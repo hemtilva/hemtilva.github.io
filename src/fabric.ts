@@ -357,6 +357,8 @@ export interface Stitch {
   high: number;
   color: THREE.Color;
   lift: number;
+  /** When it is sewn, 0 to 1. Otherwise they all take equally long */
+  when?: number;
 }
 
 const THREAD_VERT = /* glsl */ `
@@ -416,7 +418,7 @@ export function threads(list: Stitch[], o: {metal?: number; soft?: number; detai
     seg.set(t.seg, i * 4);
     // Hand tension: no two stitches sit quite the same
     const j = Math.sin(i * 78.233) * 0.5;
-    par.set([t.r * (1 + j * 0.16), i / n, t.high * (1 + j * 0.3), t.lift], i * 4);
+    par.set([t.r * (1 + j * 0.16), t.when ?? i / n, t.high * (1 + j * 0.3), t.lift], i * 4);
     const c = 1 + j * 0.12;
     col.set([t.color.r * c, t.color.g * c, t.color.b * c], i * 3);
   });

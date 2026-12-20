@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {across, cover, fill, outline, pchip, running, type Mask} from './stitch.ts';
+import {across, cover, fill, outline, pchip, running, without, type Mask} from './stitch.ts';
 import {trace} from './trace.ts';
 import {STOPS} from './content.ts';
 
@@ -26,6 +26,16 @@ test('fill covers the ring and never crosses the hole', () => {
   }
   const area = segs.reduce((s, [a, b, c, d]) => s + Math.hypot(c - a, d - b) * 0.1, 0);
   assert.ok(Math.abs(area - Math.PI * 3) < 0.4, `area ${area}`);
+});
+
+test('a shape gives way to whatever is sewn over it', () => {
+  const m = ring();
+  const top = {...ring(), x0: ring().x0 + 1.5};
+  const left = without(m, [top]);
+  const rows = fill(left, {angle: 0.4, pitch: 0.06, max: 1});
+  assert.ok(rows.length > 50);
+  for (const [a, b, c, d] of rows) assert.ok(cover(top, (a + c) / 2, (b + d) / 2) < 0.6 && cover(m, (a + c) / 2, (b + d) / 2) > 0.4);
+  assert.deepEqual(without(m, []).a, m.a);
 });
 
 test('outline finds both edges of the ring as closed loops', () => {

@@ -5,6 +5,7 @@ import {BODY, LID, POCKET, cloth, shade, threads, type Box, type Stitch, type Th
 import {
   GRAVITON, IICPC_DOTS, IICPC_LINES, PETAL, PETAL_DOT, POLES, RINGS, SEAL, SHAW, SHAW_BOX, SHAW_RULES, STARS,
 } from './logos';
+import {ENDS, sewHello, sewName} from './lettering';
 import {across, curve, fill, outline, running, walk, type Mask, type Pt, type Seg} from './stitch';
 import {trace} from './trace';
 
@@ -125,6 +126,8 @@ interface Spin {
   metal?: number;
   soft?: number;
   stack?: boolean;
+  /** Sewn at the pace of a pen: evenly along the line, with a short glide between strokes */
+  pen?: boolean;
   detail?: [number, number];
 }
 
@@ -137,16 +140,36 @@ function work(layers: Layer[], o: Spin = {}): Work {
     const one = typeof pick === 'string' ? new THREE.Color(pick) : null;
     return l.segs.map((seg) => ({seg, r: l.r, high: l.high ?? l.r * 1.6, color: one ?? new THREE.Color((pick as (s: Seg) => string)(seg)), lift: on}));
   });
+  const n = list.length;
+  const mids = list.map(({seg: s}): Pt => [(s[0] + s[2]) / 2, (s[1] + s[3]) / 2]);
+  if (o.pen) {
+    let t = 0;
+    list.forEach((s, i) => {
+      const step = i ? Math.hypot(mids[i][0] - mids[i - 1][0], mids[i][1] - mids[i - 1][1]) : 0;
+      s.when = t += step > 0.3 ? 0.3 + (step - 0.3) * 0.35 : step;
+    });
+    for (const s of list) s.when! /= t;
+  }
   const stitches = threads(list, o);
   const group = new THREE.Group();
   group.add(stitches.mesh);
-  const n = list.length;
   return {
     group,
     stitches,
     first: [list[0].seg[0], list[0].seg[1]],
     last: [list[n - 1].seg[2], list[n - 1].seg[3]],
     at(p) {
+      if (o.pen) {
+        // Down the middle of the line, not from side to side with the thread
+        let [a, b] = [0, n - 1];
+        while (b - a > 1) {
+          const m = (a + b) >> 1;
+          if (list[m].when! <= p) a = m;
+          else b = m;
+        }
+        const t = Math.min(1, Math.max(0, (p - list[a].when!) / (list[b].when! - list[a].when! || 1)));
+        return {x: mids[a][0] + (mids[b][0] - mids[a][0]) * t, y: mids[a][1] + (mids[b][1] - mids[a][1]) * t};
+      }
       const f = Math.min(n - 1e-3, Math.max(0, p * n));
       const s = list[Math.floor(f)].seg;
       const t = f % 1;
@@ -592,6 +615,7 @@ export function makeQuilt(scene: THREE.Scene) {
   scene.add(trim.mesh, teeth.mesh);
 
   const zari: Spin = {metal: 0.55, detail: [8, 6]};
+  const cotton: Spin = {metal: 0.2, soft: 0.03, pen: true, detail: [8, 6]};
   const label = (id: 'shaw' | 'graviton', w: number, h: number, rot: number, color: string, edge: string, layers: (x: number, y: number) => Layer[]) =>
     patch({
       at: SPOT[id], w, h, rot, shape: square(w, h, 0.25), color, edge, fine: 0.55, layers,
@@ -600,20 +624,7 @@ export function makeQuilt(scene: THREE.Scene) {
     patch({at: SPOT[id], w: 8.6, h: 8.6, rot, shape: square(8.6, 8.6, 0.7), color, edge, layers});
 
   const works: Record<WorkId, Work> = {
-    name: work(
-      [
-        {
-          segs: [
-            ...cursive('Hem', {x: -3.9, y: 1.7, size: 7.2, bold: 0.058, rise: 0.04}),
-            ...cursive('Tilva', {x: 3.0, y: -4.5, size: 7.2, bold: 0.058, rise: 0.04}),
-          ],
-          color: C.gold,
-          r: 0.06,
-          high: 0.15,
-        },
-      ],
-      {...zari, soft: 0.02},
-    ),
+    name: work(sewName(), cotton),
     shaw: label('shaw', 14, 4.6, 0.045, C.cream, '#7c1230', (x, y) => shawLogo(x, y, 11.8)),
     graviton: label('graviton', 13.4, 5.8, -0.05, C.marigold, '#2b7f93', (x, y) => [
       ...gravitonLogo(x - 4.15, y, 1.75),
@@ -649,7 +660,7 @@ export function makeQuilt(scene: THREE.Scene) {
     }),
     bloom: tile('bloom', -0.05, '#1e4a45', C.gold, flower),
     watchdog: tile('watchdog', 0.05, '#d8a13a', '#7c1230', dog),
-    hello: work([{segs: cursive('Say hello', {x: 10.7, y: -47.2, size: 5.4}), color: C.gold, r: 0.05, high: 0.13}], zari),
+    hello: work(sewHello(), cotton),
     hem: work(
       [
         {
@@ -665,7 +676,8 @@ export function makeQuilt(scene: THREE.Scene) {
 
   /** Where the thread runs between pieces. */
   const via = (a: WorkId, b: WorkId, ...mid: Pt[]) => {
-    const end: Pt = b in SPOT ? SPOT[b as SpotId] : works[b].first;
+    const end: Pt = b === 'hello' ? ENDS.say : b in SPOT ? SPOT[b as SpotId] : works[b].first;
+    const start: Pt = a === 'name' || a === 'hello' ? ENDS[a] : works[a].last;
     // The thread dives under a patch rather than running across it
     const clear = ([x0, y0, x1, y1]: Seg) =>
       [works[a].patch, works[b].patch].every(
@@ -676,10 +688,10 @@ export function makeQuilt(scene: THREE.Scene) {
           return p.round ? Math.hypot(dx, dy) > p.w / 2 + 0.3 : dx > p.w / 2 + 0.1 || dy > p.h / 2 + 0.1;
         },
       );
-    return work([{segs: running(curve([works[a].last, ...mid, end]), 0.52, 0.28).filter(clear), color: C.gold, r: 0.075, high: 0.15}], zari);
+    return work([{segs: running(curve([start, ...mid, end]), 0.52, 0.28).filter(clear), color: C.gold, r: 0.075, high: 0.15}], zari);
   };
   const paths = {
-    shaw: via('name', 'shaw', [11.2, -4.3], [10.2, -6.2], [4, -6.5], [-3, -6], [-11, -6.6], [-18, -8], [-18.4, -11]),
+    shaw: via('name', 'shaw', [13.3, -5.6], [12.2, -6.35], [9.6, -6.45], [4, -6.4], [-3, -6.4], [-11, -6.8], [-18, -8], [-18.4, -11]),
     graviton: via('shaw', 'graviton', [-1.4, -14.6], [0.4, -15.4], [0.7, -11.6]),
     iicpc: via('graviton', 'iicpc', [16.9, -14.4], [17, -17], [17, -20], [16, -23]),
     deans: via('iicpc', 'deans', [14, -33.6], [11, -34], [9.9, -32.2]),
@@ -687,8 +699,8 @@ export function makeQuilt(scene: THREE.Scene) {
     iitgn: via('cpi', 'iitgn', [-2.2, -31.8], [-3.8, -33.5], [-5.8, -32.4]),
     bloom: via('iitgn', 'bloom', [-6.2, -34], [-5.8, -37.2], [-7.2, -40.4], [-9.6, -41.8]),
     watchdog: via('bloom', 'watchdog', [-10, -51.2], [-8.2, -51], [-8.3, -47.6]),
-    hello: via('watchdog', 'hello', [1.6, -43.4], [3, -42.4], [4.2, -44.2], [3, -47]),
-    hem: via('hello', 'hem', [18, -48], [18.4, -50.6]),
+    hello: via('watchdog', 'hello', [1.6, -43.4], [3, -42.5], [4.7, -42.6]),
+    hem: via('hello', 'hem', [17.5, -50], [18, -51.2]),
   };
 
   for (const w of [...Object.values(works), ...Object.values(paths)]) {

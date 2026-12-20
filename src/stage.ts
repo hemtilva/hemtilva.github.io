@@ -29,7 +29,7 @@ const spot = (id: SpotId, w: number, h: number, yaw: number, pitch: number, roll
 type Place = Exclude<StopId, 'hem'>;
 const ORDER: Place[] = ['shaw', 'graviton', 'iicpc', 'deans', 'cpi', 'iitgn', 'bloom', 'watchdog', 'hello'];
 
-const OPENING = shot(0, -0.1, 23, 14.6, 0, -0.2);
+const OPENING = shot(0, -0.1, 26.4, 14.6, 0, -0.2);
 const VIEWS: Record<Place, Shot> = {
   shaw: spot('shaw', 15, 6, -0.22, 0.3, 0.03, 1),
   graviton: shot(SPOT.graviton[0] + 0.65, SPOT.graviton[1], 15.4, 7, 0.14, 0.28, -0.03, 1),
@@ -57,13 +57,13 @@ const REST = {hem: 0} as Record<StopId, number>;
   for (const [id, v] of raw) REST[id] = id === 'hello' ? 1 : v / t;
 }
 
-/** The stretch of the story where a stop's paper lies still to be read. */
+/** The stretch of the story where a stop's label lies still to be read. */
 const reading = (id: Place, n: number): [number, number] => {
   const span = REST[id] - REST[n ? ORDER[n - 1] : 'hem'];
   return [REST[id] - span * 0.06, REST[id] + span * 0.07];
 };
 
-// Scrolling slows down over each paper: these are the extra screens it takes to pass one
+// Scrolling slows down over each label: these are the extra screens it takes to pass one
 const LINGER = 1.1;
 const LINGER_FIRST = 0.6;
 const scrolled = [0, 0.008 * STORY + LINGER_FIRST];
@@ -100,7 +100,7 @@ export interface Stage {
   to(p: number, snap?: boolean): void;
   /** Called with the stop in view, or null while travelling */
   onStop(fn: (id: StopId | null) => void): void;
-  /** Called as a paper is scrolled past, with how far through it we are: about -1 to 1 */
+  /** Called as a label is scrolled past, with how far through it we are: about -1 to 1 */
   onRead(fn: (id: StopId, u: number) => void): void;
 }
 
@@ -178,7 +178,7 @@ export async function createStage(canvas: HTMLCanvasElement, calm: boolean): Pro
           t: lerp(b, c, 0.22),
           s: {...v, w: v.w * 0.62, h: v.h * 0.62, yaw: v.yaw - 0.2 * lean, pitch: 0.62, roll: v.roll + 0.1 * lean, side: v.side * 0.55},
         },
-        // A slow drift while the paper is read, so scrolling always moves something
+        // A slow drift while the label is read, so scrolling always moves something
         {t: r0, s: {...v, w: v.w * 1.14, h: v.h * 1.14, yaw: v.yaw - 0.1 * lean, roll: v.roll - 0.015 * lean}},
         {t: r1, s: {...v, w: v.w * 1.02, h: v.h * 1.02, yaw: v.yaw + 0.1 * lean, roll: v.roll + 0.015 * lean}},
       );
@@ -207,13 +207,15 @@ export async function createStage(canvas: HTMLCanvasElement, calm: boolean): Pro
     camera.updateProjectionMatrix();
     const narrow = W < 800;
     const half = Math.tan(degToRad(camera.fov / 2));
+    // On squarer screens the name moves up, clear of the label beneath it
+    const lift = clamp((1.75 - camera.aspect) * 0.29, 0, 0.12);
     const solved = keys.map(({s}) => {
       // Leave room for the words: beside the work, or under it on a phone
       const k = Math.abs(s.side);
       const useW = narrow ? 0.94 : 1 - 0.4 * k;
       const useH = narrow ? 0.88 - 0.42 * k : 0.94;
       const d = Math.max(s.h / useH, s.w / (useW * camera.aspect)) / 2 / half;
-      return {...s, d: Math.log(d), ox: narrow ? 0 : s.side * 0.2, oy: narrow ? k * 0.2 : 0};
+      return {...s, d: Math.log(d), ox: narrow ? 0 : s.side * 0.2, oy: narrow ? k * 0.2 : s === OPENING ? lift : 0};
     });
     const ts = keys.map((k) => k.t);
     const f = CH.map((c) => pchip(ts, solved.map((s) => s[c])));
@@ -261,7 +263,9 @@ export async function createStage(canvas: HTMLCanvasElement, calm: boolean): Pro
     now = fresh || calm ? goal : lerp(now, goal, 1 - Math.exp(-dt * 5.2));
     if (Math.abs(now - goal) < 1e-5) now = goal;
     if (!calm) swing((shared.uTime.value += dt));
-    intro = now > 0.012 ? 1 : Math.min(1, intro + dt / 4.2);
+    // Scrolling on early hurries the writing along rather than cutting it off
+    if (fresh && now > 0.012) intro = 1;
+    intro = Math.min(1, intro + dt / (now > 0.012 ? 0.8 : 4.8));
     // Small steps, as when reading, do not count as moving
     const gap = Math.abs(now - goal);
     const want = intro === 1 && gap < (pace === 'still' ? 6e-3 : 3e-4) ? 'still' : 'moving';
@@ -299,7 +303,7 @@ export async function createStage(canvas: HTMLCanvasElement, calm: boolean): Pro
     }
 
     const n = sewing.at(done);
-    const k = fresh || calm ? 1 : 1 - Math.exp(-dt * 13);
+    const k = fresh || calm ? 1 : 1 - Math.exp(-dt * (intro < 1 ? 6 : 13));
     tip.x = lerp(tip.x, n.x, k);
     tip.y = lerp(tip.y, n.y, k);
 
@@ -395,6 +399,7 @@ export async function createStage(canvas: HTMLCanvasElement, calm: boolean): Pro
       stage: {
         renderer,
         scene,
+        camera,
         ratios,
         sharpen,
         lens,

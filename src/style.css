@@ -24,28 +24,35 @@ header::before { content: ''; position: absolute; inset: 0 0 -2.5rem; z-index: -
 nav a { text-decoration: none; padding: 0.4rem 0; border-bottom: 2px dashed transparent; }
 nav a:hover, nav a[aria-current] { border-color: var(--thread); }
 
-/* Every note is ink on a sheet of handmade paper, drawn by paper.ts */
+/* Every note is a woven label sewn on at its corners. The cloth is drawn by label.ts */
 .note {
   --rim: 30px;
-  --thread: #a3243f;
+  --thread: #b3213f;
   position: relative;
-  color: #2c1a1a;
-  font: 400 1.22rem/1.42 Fondamento, Georgia, serif;
+  color: #211a1c;
+  font: 500 1.08rem/1.45 'Inter Tight', system-ui, sans-serif;
   rotate: var(--turn);
 }
-.note > canvas { position: absolute; inset: calc(-1 * var(--rim)); width: calc(100% + 2 * var(--rim)); height: calc(100% + 2 * var(--rim)); pointer-events: none; }
-.page { position: relative; padding: 2.9rem 2.2rem 2rem; }
+.label { position: relative; }
+.label > i { position: absolute; width: 1.15rem; height: 5px; border-radius: 3px; background: repeating-linear-gradient(64deg, transparent 0 2px, rgb(90 48 4 / 0.45) 2px 3px), linear-gradient(#ffe08c, #e5a02a 55%, #9a5d10); box-shadow: 1px 2px 2px rgb(40 18 8 / 0.5); }
+.label > i:nth-of-type(1) { top: 0.85rem; left: 0.55rem; rotate: -45deg; }
+.label > i:nth-of-type(2) { top: 0.85rem; right: 0.55rem; rotate: 45deg; }
+.label > i:nth-of-type(3) { bottom: 0.85rem; right: 0.55rem; rotate: -45deg; }
+.label > i:nth-of-type(4) { bottom: 0.85rem; left: 0.55rem; rotate: 45deg; }
+.label > canvas { position: absolute; inset: calc(-1 * var(--rim)); width: calc(100% + 2 * var(--rim)); height: calc(100% + 2 * var(--rim)); pointer-events: none; }
+.page { position: relative; padding: 2.1rem 2.3rem 2rem; }
 .page > * + * { margin-top: 0.6rem; }
-h1, h2 { font: inherit; font-size: 2rem; line-height: 1.1; text-wrap: balance; }
-.result { color: #961a36; }
+.page p { text-wrap: pretty; }
+h1, h2 { font: inherit; font-weight: 700; font-size: 1.9rem; line-height: 1.05; letter-spacing: -0.035em; text-wrap: balance; }
+.result { color: #a01a38; font-weight: 700; letter-spacing: -0.01em; }
 .links { display: flex; flex-wrap: wrap; gap: 0.3rem 1.4rem; }
 summary { cursor: pointer; width: fit-content; }
-ul { padding-left: 1.2rem; margin-top: 0.3rem; font-size: 1.1rem; line-height: 1.35; }
+ul { padding-left: 1.2rem; margin-top: 0.3rem; font-size: 1rem; line-height: 1.4; }
 li + li { margin-top: 0.3rem; }
-/* Opening the details turns the sheet over: they take the place of the summary */
+/* Opening the details turns the label over: they take the place of the summary */
 .sewn .page:has(details[open]) > p:not(.links) { display: none; }
 
-/* Where 3D is not available the sheets simply lie one under another */
+/* Where 3D is not available the labels simply lie one under another */
 main { position: relative; max-width: 42rem; margin: auto; padding: 6rem 1.5rem; display: grid; gap: 2.5rem; }
 .note { scroll-margin-top: 4rem; }
 html:not(.sewn, .plain) :is(main, header) { visibility: hidden; }
@@ -66,10 +73,17 @@ html:not(.sewn, .plain) :is(main, header) { visibility: hidden; }
   visibility: hidden;
   transition: opacity 0.3s, transform 0.75s cubic-bezier(0.2, 0.85, 0.25, 1), visibility 0.3s;
 }
-/* A sheet never outgrows the window: a long one scrolls inside */
+/* A label never outgrows the window: a long one scrolls inside */
 .sewn .page { max-height: calc(100svh - 8.5rem); overflow-y: auto; }
 .sewn .note.on { opacity: 1; visibility: visible; transform: perspective(60rem); transition-delay: 0.1s; }
-/* The sheet drifts up a little as it is scrolled past */
+/* Once it lands, each corner is sewn down */
+.sewn .label > i { scale: 0 1; transition: scale 0.16s ease-out; }
+.sewn .note.on .label > i { scale: 1; }
+.sewn .note.on .label > i:nth-of-type(1) { transition-delay: 0.6s; }
+.sewn .note.on .label > i:nth-of-type(2) { transition-delay: 0.74s; }
+.sewn .note.on .label > i:nth-of-type(3) { transition-delay: 0.88s; }
+.sewn .note.on .label > i:nth-of-type(4) { transition-delay: 1.02s; }
+/* The label drifts up a little as it is scrolled past */
 .sewn .note > * { transform: translateY(calc(var(--read, 0) * -0.9rem)) rotate(calc(var(--read, 0) * 0.35deg)); }
 .sewn :is(#iicpc, #deans, #cpi, #iitgn) { right: auto; left: var(--edge); }
 .sewn :is(#shaw, #graviton, #iicpc, #deans, #cpi) { width: min(22rem, 32vw); }
@@ -77,7 +91,7 @@ html:not(.sewn, .plain) :is(main, header) { visibility: hidden; }
 .sewn:not(.begun) #hem { opacity: 0; transform: perspective(60rem) translate3d(0, -5rem, 14rem) rotateX(34deg) rotate(5deg); }
 /* Where the cloth already says it, the heading is only for screen readers */
 .sewn :is(h1, :is(#shaw, #graviton, #iicpc, #deans, #cpi, #hello) h2) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); margin: 0; }
-.sewn :is(#hem, #shaw, #graviton, #iicpc, #deans, #cpi, #hello) p:first-of-type { margin: 0; font-size: 1.4rem; line-height: 1.35; }
+.sewn :is(#hem, #shaw, #graviton, #iicpc, #deans, #cpi, #hello) p:first-of-type { margin: 0; font-weight: 700; font-size: 1.36rem; line-height: 1.25; letter-spacing: -0.025em; }
 /* The table is light, so the menu goes dark */
 [data-stop='hello'] header { --thread: #a3243f; color: #3a0d1c; }
 [data-stop='hello'] nav { text-shadow: none; }
@@ -87,24 +101,24 @@ html:not(.sewn, .plain) :is(main, header) { visibility: hidden; }
   :root { font-size: 1rem; }
   header { justify-content: center; }
   nav { gap: 1rem; font-size: 0.95rem; }
-  .sewn .note { inset: auto 1rem calc(9svh + env(safe-area-inset-bottom)) !important; width: auto !important; font-size: 1.15rem; line-height: 1.35; }
-  /* The short sheets sit closer to the work */
+  .sewn .note { inset: auto 1rem calc(9svh + env(safe-area-inset-bottom)) !important; width: auto !important; font-size: 1.05rem; line-height: 1.4; }
+  /* The short labels sit closer to the work */
   .sewn :is(#hem, #shaw, #graviton, #iicpc, #deans, #cpi) { bottom: calc(17svh + env(safe-area-inset-bottom)) !important; }
-  .page { padding: 2.2rem 1.6rem 1.3rem; }
+  .page { padding: 1.7rem 1.8rem 1.6rem; }
   .sewn .page { max-height: 52svh; overflow-y: auto; }
   .sewn .note p:first-of-type { font-size: 1.2rem !important; }
   h1, h2 { font-size: 1.7rem; }
-  ul { font-size: 1.08rem; }
 }
-/* Small windows: smaller writing, so the sheet still shows whole */
+/* Small windows: smaller writing, so the label still shows whole */
 @media (max-height: 560px) and (min-width: 800px) { :root { font-size: 0.82rem; } }
 @media (max-height: 740px) and (max-width: 799px) {
-  .sewn .note { font-size: 1.02rem; line-height: 1.28; bottom: calc(5svh + env(safe-area-inset-bottom)) !important; }
+  .sewn .note { font-size: 0.97rem; line-height: 1.32; bottom: calc(5svh + env(safe-area-inset-bottom)) !important; }
   .sewn .note p:first-of-type { font-size: 1.04rem !important; line-height: 1.28; }
-  .sewn .page { padding: 2.1rem 1.4rem 1rem; max-height: 58svh; }
+  .sewn .page { padding: 1.5rem 1.7rem 1.3rem; max-height: 58svh; }
   .sewn .page > * + * { margin-top: 0.4rem; }
   h2 { font-size: 1.4rem; }
 }
 @media (prefers-reduced-motion: reduce) {
   .sewn .note { transition: none; transform: none; }
+  .sewn .label > i { transition: none; }
 }

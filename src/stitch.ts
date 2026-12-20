@@ -29,6 +29,17 @@ export function cover(m: Mask, x: number, y: number): number {
   );
 }
 
+/** A shape with others cut out of it, for when they are sewn on top. */
+export function without(m: Mask, others: Mask[]): Mask {
+  const a = m.a.slice();
+  for (let j = 0, k = 0; j < m.h; j++)
+    for (let i = 0; i < m.w; i++, k++) {
+      if (!a[k]) continue;
+      for (const o of others) a[k] = Math.min(a[k], 1 - cover(o, m.x0 + (i + 0.5) / m.ppu, m.y0 - (j + 0.5) / m.ppu));
+    }
+  return {...m, a};
+}
+
 /** Small repeatable wobble, so hand-sewn rows are never perfectly even. */
 const wob = (n: number) => {
   const s = Math.sin(n * 127.1) * 43758.5453;
