@@ -55,20 +55,23 @@ html:not(.sewn, .plain) :is(main, header) { visibility: hidden; }
 .sewn .note {
   position: fixed;
   z-index: 1;
-  top: 50%;
-  right: var(--edge);
+  /* Centred by margins: the build drops `translate` when a rule also has `transform` */
+  inset: 4.5rem var(--edge) 2rem auto;
+  height: fit-content;
+  margin-block: auto;
   width: min(27rem, 35vw);
-  translate: 0 -50%;
   /* Lifted off the cloth, tipped towards the reader */
   transform: perspective(60rem) translate3d(0, -5rem, 14rem) rotateX(34deg) rotate(5deg);
   opacity: 0;
   visibility: hidden;
   transition: opacity 0.3s, transform 0.75s cubic-bezier(0.2, 0.85, 0.25, 1), visibility 0.3s;
 }
+/* A sheet never outgrows the window: a long one scrolls inside */
+.sewn .page { max-height: calc(100svh - 8.5rem); overflow-y: auto; }
 .sewn .note.on { opacity: 1; visibility: visible; transform: perspective(60rem); transition-delay: 0.1s; }
 .sewn :is(#graviton, #iicpc, #deans, #cpi) { right: auto; left: var(--edge); }
 .sewn :is(#shaw, #graviton, #iicpc, #deans, #cpi) { width: min(22rem, 32vw); }
-.sewn #hem { top: auto; bottom: 7vh; right: auto; left: var(--edge); width: 20rem; translate: none; }
+.sewn #hem { top: auto; bottom: 7vh; right: auto; left: var(--edge); width: 20rem; }
 .sewn:not(.begun) #hem { opacity: 0; transform: perspective(60rem) translate3d(0, -5rem, 14rem) rotateX(34deg) rotate(5deg); }
 /* Where the cloth already says it, the heading is only for screen readers */
 .sewn :is(h1, :is(#shaw, #graviton, #iicpc, #deans, #cpi, #iitgn, #hello) h2) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); margin: 0; }
@@ -82,12 +85,21 @@ html:not(.sewn, .plain) :is(main, header) { visibility: hidden; }
   :root { font-size: 1rem; }
   header { justify-content: center; }
   nav { gap: 1rem; font-size: 0.95rem; }
-  .sewn .note { inset: auto 1rem max(1.2rem, env(safe-area-inset-bottom)) !important; width: auto !important; translate: none; font-size: 1.15rem; line-height: 1.35; }
+  .sewn .note { inset: auto 1rem max(1.2rem, env(safe-area-inset-bottom)) !important; width: auto !important; font-size: 1.15rem; line-height: 1.35; }
   .page { padding: 2.2rem 1.6rem 1.3rem; }
   .sewn .page { max-height: 52svh; overflow-y: auto; }
   .sewn .note p:first-of-type { font-size: 1.2rem !important; }
   h1, h2 { font-size: 1.7rem; }
   ul { font-size: 1.08rem; }
+}
+/* Small windows: smaller writing, so the sheet still shows whole */
+@media (max-height: 560px) and (min-width: 800px) { :root { font-size: 0.82rem; } }
+@media (max-height: 740px) and (max-width: 799px) {
+  .sewn .note { font-size: 1.02rem; line-height: 1.28; }
+  .sewn .note p:first-of-type { font-size: 1.04rem !important; line-height: 1.28; }
+  .sewn .page { padding: 1.7rem 1.4rem 1rem; max-height: 58svh; }
+  .sewn .page > * + * { margin-top: 0.4rem; }
+  h2 { font-size: 1.4rem; }
 }
 @media (prefers-reduced-motion: reduce) {
   .sewn .note { transition: none; transform: none; }
