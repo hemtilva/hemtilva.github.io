@@ -26,7 +26,7 @@ const spot = (id: SpotId, w: number, h: number, yaw: number, pitch: number, roll
   shot(SPOT[id][0], SPOT[id][1], w, h, yaw, pitch, roll, side);
 
 type Place = Exclude<StopId, 'hem'>;
-const ORDER: Place[] = ['shaw', 'graviton', 'iicpc', 'deans', 'cpi', 'iitgn', 'bloom', 'watchdog', 'portal', 'kube', 'hello'];
+const ORDER: Place[] = ['shaw', 'graviton', 'iicpc', 'deans', 'cpi', 'iitgn', 'bloom', 'watchdog', 'hello'];
 
 const OPENING = shot(0, -0.1, 23, 14.6, 0, 0.12);
 const VIEWS: Record<Place, Shot> = {
@@ -38,14 +38,12 @@ const VIEWS: Record<Place, Shot> = {
   iitgn: shot(-5.7, -15.9, 13.4, 9.8, -0.16, 0.3, -0.02, 1),
   bloom: spot('bloom', 9.8, 9.8, -0.24, 0.26, 0.03, 1),
   watchdog: spot('watchdog', 9.8, 9.8, 0.2, 0.28, -0.04, 1),
-  portal: spot('portal', 9.8, 9.8, -0.22, 0.24, 0.03, 1),
-  kube: spot('kube', 9.8, 9.8, 0.22, 0.28, -0.03, 1),
-  hello: shot(17.5, -21, 60, 59, 0, 0, 0, 1),
+  hello: shot(17.5, -16, 60, 49, 0, 0, 0, 1),
 };
 
-/** Scroll length in screens, and the scroll position where each stop rests. */
-export const LENGTH = 15;
-export const REST = {hem: 0} as Record<StopId, number>;
+/** The sewing's own length in screens, and the moment in it (0 to 1) where each stop rests. */
+const STORY = 12.4;
+const REST = {hem: 0} as Record<StopId, number>;
 {
   // Each stop: travel there, sew it, rest a while
   let t = 0.25;
@@ -57,6 +55,38 @@ export const REST = {hem: 0} as Record<StopId, number>;
   });
   for (const [id, v] of raw) REST[id] = id === 'hello' ? 1 : v / t;
 }
+
+/** The stretch of the story where a stop's paper lies still to be read. */
+const reading = (id: Place, n: number): [number, number] => {
+  const span = REST[id] - REST[n ? ORDER[n - 1] : 'hem'];
+  return [REST[id] - span * 0.06, REST[id] + span * 0.07];
+};
+
+// Scrolling slows down over each paper: these are the extra screens it takes to pass one
+const LINGER = 1.6;
+const LINGER_FIRST = 0.6;
+const scrolled = [0, 0.008 * STORY + LINGER_FIRST];
+const told = [0, 0.008];
+{
+  let extra = LINGER_FIRST;
+  ORDER.forEach((id, n) => {
+    if (id === 'hello') return;
+    const [a, b] = reading(id, n);
+    scrolled.push(a * STORY + extra, b * STORY + (extra += LINGER));
+    told.push(a, b);
+  });
+  scrolled.push(STORY + extra);
+  told.push(1);
+}
+
+/** Scroll length in screens, and the scroll position (0 to 1) that brings each stop up. */
+export const LENGTH = scrolled[scrolled.length - 1];
+const story = pchip(scrolled.map((s) => s / LENGTH), told);
+export const SEAT = {hem: 0, hello: 1} as Record<StopId, number>;
+ORDER.forEach((id, n) => {
+  // A third of the way into the reading
+  if (id !== 'hello') SEAT[id] = lerp(scrolled[2 + n * 2], scrolled[3 + n * 2], 0.33) / LENGTH;
+});
 
 interface Act {
   from: number;
@@ -131,22 +161,24 @@ export async function createStage(canvas: HTMLCanvasElement, calm: boolean): Pro
       const d = lerp(c, 1, 0.25);
       acts.push({from: c, to: d, work: paths.hem}, {from: d, to: 0.992, work: works.hem});
       keys.push(
-        {t: b, s: shot(17, -44, 15, 7, -0.3, 0.6, 0.06)},
-        {t: c, s: shot(22, -44.3, 21, 9, 0.16, 0.38, -0.02)},
-        {t: lerp(c, 1, 0.28), s: shot(41, -46, 11, 6, 0.4, 0.72, 0.1)},
+        {t: b, s: shot(26, -32, 15, 7, -0.3, 0.6, 0.06)},
+        {t: c, s: shot(32.5, -32.4, 25, 12, 0.16, 0.38, -0.02)},
+        {t: lerp(c, 1, 0.28), s: shot(41, -36.5, 11, 6, 0.4, 0.72, 0.1)},
         {t: 0.985, s: VIEWS.hello},
         {t: 1.001, s: VIEWS.hello},
       );
     } else {
       // Close on the stitches, then back off to read them
       const v = VIEWS[id];
+      const [r0, r1] = reading(id, n);
       keys.push(
         {
           t: lerp(b, c, 0.22),
           s: {...v, w: v.w * 0.62, h: v.h * 0.62, yaw: v.yaw - 0.2 * lean, pitch: 0.62, roll: v.roll + 0.1 * lean, side: v.side * 0.55},
         },
-        {t: REST[id] - span * 0.06, s: v},
-        {t: REST[id] + span * 0.07, s: v},
+        // A slow drift while the paper is read
+        {t: r0, s: {...v, w: v.w * 1.1, h: v.h * 1.1, yaw: v.yaw - 0.05 * lean}},
+        {t: r1, s: {...v, w: v.w * 1.04, h: v.h * 1.04, yaw: v.yaw + 0.05 * lean}},
       );
     }
   });
@@ -337,7 +369,7 @@ export async function createStage(canvas: HTMLCanvasElement, calm: boolean): Pro
           return +((performance.now() - t) / n).toFixed(1);
         },
         jump: (p: number) => {
-          goal = now = p;
+          goal = now = story(p);
           intro = 1;
         },
         speed: () => ({gpu: gpuName(), born, sewn, ms, ratio, ...drawn}),
@@ -347,7 +379,7 @@ export async function createStage(canvas: HTMLCanvasElement, calm: boolean): Pro
 
   return {
     to(p, snap) {
-      goal = p;
+      goal = story(p);
       if (snap) now = -1;
     },
     onStop: (fn) => void (stopFn = fn),

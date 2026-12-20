@@ -17,7 +17,6 @@ const C = {
   rose: '#e0567a',
   leaf: '#4f8a4a',
   night: '#251019',
-  sky: '#5fa8b8',
 };
 
 /** Something sewn. `at(p)` is where the newest stitch is when it is p done. */
@@ -339,51 +338,6 @@ function dog(x: number, y: number): Layer[] {
   ];
 }
 
-/** A question, and the bubble it is asked in. */
-function question(x: number, y: number): Layer[] {
-  const bubble = both(ellipse(0, -0.5, 2.9, 2.2), poly(-1.7, 0.9, -2.3, 2.8, -0.2, 1.4));
-  const hook: Pt[] = [[-0.85, 1.15], [-0.45, 1.85], [0.4, 1.85], [0.8, 1.2], [0.45, 0.6], [0, 0.2], [0, -0.35]];
-  return [
-    satin(bubble, x, y, C.sky, 0.3),
-    edged(bubble, x, y, C.cream, 0.18),
-    line(curve(hook), x, y, C.night, 0.4),
-    satin(ellipse(0, 1.05, 0.26, 0.26), x, y, C.night, 0.2),
-  ];
-}
-
-/** A ship's wheel with one spoke mended. */
-function wheel(x: number, y: number): Layer[] {
-  const ring = (r: number): Pt[] =>
-    Array.from({length: 73}, (_, i) => [Math.cos((i / 72) * Math.PI * 2) * r, Math.sin((i / 72) * Math.PI * 2) * r]);
-  const out: Layer[] = [];
-  for (let i = 0; i < 7; i++) {
-    const a = (i / 7) * Math.PI * 2 + Math.PI / 2;
-    const p = (r: number): Pt => [Math.cos(a) * r, Math.sin(a) * r];
-    const hurt = i === 6;
-    const knob = p(3.15);
-    out.push(line([p(0.5), p(1.2), p(2), p(3.1)], x, y, hurt ? '#e9e0cf' : '#b97b3b', 0.27));
-    out.push(satin(ellipse(knob[0], -knob[1], 0.34, 0.24, -a), x, y, hurt ? '#e9e0cf' : '#8a5122', a));
-    if (hurt)
-      for (const r of [1.0, 1.35, 1.7]) {
-        const [cx, cy] = p(r);
-        const cross = [0.8, -0.8].map((k): Seg => {
-          const [u, v] = [Math.cos(a + k) * 0.3, Math.sin(a + k) * 0.3];
-          return [x + cx - u, y + cy - v, x + cx + u, y + cy + v];
-        });
-        out.push({segs: cross, color: '#d2333f', r: 0.055, high: 0.22});
-      }
-  }
-  const hub = ellipse(0, 0, 0.62, 0.62);
-  out.push(
-    line(ring(2.25), x, y, C.sky, 0.42),
-    line(ring(2.55), x, y, C.cream, 0.12),
-    line(ring(1.95), x, y, C.cream, 0.12),
-    satin(hub, x, y, C.gold, 0.5),
-    edged(hub, x, y, '#8d5312', 0.14),
-  );
-  return out;
-}
-
 /* ---------------------------------- prints --------------------------------- */
 
 type Paint = (c: CanvasRenderingContext2D, w: number, h: number) => void;
@@ -463,7 +417,7 @@ const checks: Paint = (c, w, h) => {
 
 /* ---------------------------------- quilt ---------------------------------- */
 
-export type SpotId = 'shaw' | 'graviton' | 'iicpc' | 'deans' | 'cpi' | 'bloom' | 'watchdog' | 'portal' | 'kube';
+export type SpotId = 'shaw' | 'graviton' | 'iicpc' | 'deans' | 'cpi' | 'bloom' | 'watchdog';
 export type WorkId = SpotId | 'name' | 'iitgn' | 'hello' | 'hem';
 
 export const SPOT: Record<SpotId, Pt> = {
@@ -472,10 +426,8 @@ export const SPOT: Record<SpotId, Pt> = {
   iicpc: [39.8, -15.4],
   deans: [32, -17],
   cpi: [24.6, -15],
-  bloom: [-5.5, -32],
-  watchdog: [8.5, -31.7],
-  portal: [22.5, -32.3],
-  kube: [36.5, -31.8],
+  bloom: [-4.9, -32],
+  watchdog: [9.6, -31.8],
 };
 
 export function makeQuilt(scene: THREE.Scene) {
@@ -484,8 +436,8 @@ export function makeQuilt(scene: THREE.Scene) {
     panel(29.5, 0, 35, 15, C.ink, bands('#3f8794', [0.75, 1.0, 1.1, 1.35])),
     panel(29.5, -16, 35, 17, '#c8382c', bandhani),
     panel(0, -16, 24, 17, C.linen, sprigs),
-    panel(17.5, -32, 59, 15, C.plum, checks),
-    panel(17.5, -44.5, 59, 10, C.maroon, bands('#c98a2a', [0.75, 0.95, 1.3])),
+    panel(2.5, -32, 29, 15, C.plum, checks),
+    panel(32, -32, 30, 15, C.maroon, bands('#c98a2a', [0.75, 0.95, 1.3])),
   );
 
   // Seams between the pieces, and a bound edge round the outside
@@ -496,8 +448,8 @@ export function makeQuilt(scene: THREE.Scene) {
       ...seam([12, 7.2], [12, -24.2]),
       ...seam([-11.7, -7.5], [46.7, -7.5]),
       ...seam([-11.7, -24.5], [46.7, -24.5]),
-      ...seam([-11.7, -39.5], [46.7, -39.5]),
-      ...across([[-12, 7.5], [47, 7.5], [47, -49.5], [-12, -49.5]], 0.16, 0.6, true, 0),
+      ...seam([17, -24.8], [17, -39.2]),
+      ...across([[-12, 7.5], [47, 7.5], [47, -39.5], [-12, -39.5]], 0.16, 0.6, true, 0),
     ].map((seg) => ({seg, r: 0.07, high: 0.12, color: gold, lift: 0})),
     {metal: 0.5, detail: [5, 4]},
   );
@@ -566,13 +518,11 @@ export function makeQuilt(scene: THREE.Scene) {
     ),
     bloom: tile('bloom', -0.05, '#1e4a45', C.gold, flower),
     watchdog: tile('watchdog', 0.05, '#d8a13a', '#7c1230', dog),
-    portal: tile('portal', -0.04, '#b23a4b', C.cream, question),
-    kube: tile('kube', 0.05, '#17384f', C.gold, wheel),
-    hello: work([{segs: cursive('Say hello', {x: 20, y: -46, size: 6.2}), color: C.gold, r: 0.05, high: 0.13}], zari),
+    hello: work([{segs: cursive('Say hello', {x: 32.2, y: -33.6, size: 6.6}), color: C.gold, r: 0.05, high: 0.13}], zari),
     hem: work(
       [
         {
-          segs: [...running([[46.2, -48.6], [-11.2, -48.6]], 0.5, 0.26), ...across(spiral(-11.2, -48.6, 0.42), 0.07, 0.2, false)],
+          segs: [...running([[46.2, -38.6], [-11.2, -38.6]], 0.5, 0.26), ...across(spiral(-11.2, -38.6, 0.42), 0.07, 0.2, false)],
           color: C.gold,
           r: 0.08,
           high: 0.16,
@@ -600,11 +550,9 @@ export function makeQuilt(scene: THREE.Scene) {
     cpi: via('deans', 'cpi', [28.2, -21.2], [25.4, -21.4], [25.6, -18]),
     iitgn: via('cpi', 'iitgn', [19, -18.6], [14, -13.6], [7, -10.6], [-1, -9.4], [-8, -9.2], [-11.2, -10.8], [-11.4, -14]),
     bloom: via('iitgn', 'bloom', [1.6, -13.6], [3.6, -19.6], [1, -22.6], [-5, -22], [-9, -23.4], [-10.4, -27], [-9, -28.6]),
-    watchdog: via('bloom', 'watchdog', [-0.6, -36.9], [1.8, -37.2], [2.6, -33.6], [4.4, -32]),
-    portal: via('watchdog', 'portal', [13.4, -28], [15.4, -27.2], [16.4, -30.6], [18.4, -32]),
-    kube: via('portal', 'kube', [27.4, -36.4], [29.6, -37], [30.6, -33.6], [32.4, -32]),
-    hello: via('kube', 'hello', [42, -34], [44.4, -37.6], [42, -41.4], [26, -40.9], [13, -41.2], [10.4, -43]),
-    hem: via('hello', 'hem', [35, -45.4], [42, -45], [45.4, -46.8]),
+    watchdog: via('bloom', 'watchdog', [0, -36.9], [2.4, -37.2], [3.4, -33.6], [5, -32]),
+    hello: via('watchdog', 'hello', [15.5, -30], [18.8, -27.6], [21.4, -29.4], [21, -32.8]),
+    hem: via('hello', 'hem', [44, -32.4], [45.8, -35]),
   };
 
   for (const w of [...Object.values(works), ...Object.values(paths)]) {

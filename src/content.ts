@@ -2,7 +2,7 @@
 
 export type StopId =
   | 'hem' | 'shaw' | 'graviton' | 'iicpc' | 'deans' | 'cpi' | 'iitgn'
-  | 'bloom' | 'watchdog' | 'portal' | 'kube' | 'hello';
+  | 'bloom' | 'watchdog' | 'hello';
 
 export interface Stop {
   id: StopId;
@@ -79,32 +79,6 @@ export const STOPS: Stop[] = [
       'A deep Q-network finds the same attack, in markets of up to ten sellers.',
     ],
     links: [{label: 'Source and paper', href: 'https://github.com/hemtilva/WeaponzingWatchdog'}],
-  },
-  {
-    id: 'portal',
-    title: 'Academic doubt portal',
-    text: 'A place for students to ask course questions. Professors answer directly or hand a question to a teaching assistant, and can see which topics people struggle with.',
-    result: 'Live now, with separate views for students, professors and TAs.',
-    details: [
-      'Students can attach images and documents to a question.',
-      'TAs see only the questions assigned to them, and reply in a one-to-one chat.',
-    ],
-    links: [
-      {label: 'Open the portal', href: 'https://acadportal.vercel.app/'},
-      {label: 'Source', href: 'https://github.com/hemtilva/Academic_Portal'},
-    ],
-  },
-  {
-    id: 'kube',
-    title: 'Self-healing Kubernetes',
-    text: 'An agent that watches a three-node Raspberry Pi cluster. When pods stop reaching each other it works out which layer broke, applies a safe fix, and checks that the app answers again.',
-    result: 'Labelled 42 of 42 test runs correctly and healed 30 of 33 injected faults.',
-    details: [
-      'Covers ten faults, from DNS and selector mistakes to blocked VXLAN traffic and MTU black holes.',
-      'If a fix does not help, it is undone. If the cause is unclear, it goes to a person.',
-      'Built with a team of five.',
-    ],
-    links: [{label: 'Source', href: 'https://github.com/hemtilva/KuberSelfHeal'}],
   },
   {
     id: 'hello',

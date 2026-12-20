@@ -71,7 +71,7 @@ const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const root = document.documentElement;
 
 async function start() {
-  const {createStage, LENGTH, REST} = await import('./stage');
+  const {createStage, LENGTH, SEAT} = await import('./stage');
   const stage = await createStage(document.querySelector('canvas')!, calm);
   document.querySelector<HTMLElement>('#track')!.style.height = `${(LENGTH + 1) * 100}vh`;
   root.classList.add('sewn');
@@ -83,7 +83,7 @@ async function start() {
 
   const room = () => root.scrollHeight - innerHeight;
   const go = (id: StopId, smooth = true) =>
-    scrollTo({top: REST[id] * room(), behavior: smooth && !calm ? 'smooth' : 'instant'});
+    scrollTo({top: SEAT[id] * room(), behavior: smooth && !calm ? 'smooth' : 'instant'});
   const at = () => Math.min(1, Math.max(0, scrollY / room()));
   const onScroll = () => stage.to(at());
   addEventListener('scroll', onScroll, {passive: true});
@@ -113,7 +113,7 @@ async function start() {
   });
 
   const hash = location.hash.slice(1);
-  if (hash in REST) go(hash as StopId, false);
+  if (hash in SEAT) go(hash as StopId, false);
   stage.to(at(), true);
 }
 
