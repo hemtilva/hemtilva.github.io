@@ -90,6 +90,8 @@ for (const s of STOPS) {
 const SVG = 'http://www.w3.org/2000/svg';
 const patches = document.createElementNS(SVG, 'svg');
 patches.classList.add('patches');
+// Stretched just as the canvas is, which gives up a little width to the scrollbar
+patches.setAttribute('preserveAspectRatio', 'none');
 main.after(patches);
 const outlineOf = new Map<StopId, SVGPolygonElement>();
 
@@ -144,7 +146,8 @@ async function start() {
 
   stage.onRead((id, u) => (notes.get(id)!.firstElementChild as HTMLElement).style.setProperty('--read', u.toFixed(3)));
 
-  stage.onPatches((outlines) => {
+  stage.onPatches((outlines, w, h) => {
+    patches.setAttribute('viewBox', `0 0 ${w} ${h}`);
     for (const [id, points] of outlines) {
       let shape = outlineOf.get(id);
       if (!shape) {

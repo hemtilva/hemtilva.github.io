@@ -242,17 +242,14 @@ function patch(o: {
   w.group.clear();
   w.group.position.copy(pivot);
   w.group.add(held);
-  // A line just outside the edge, for pointing at the patch: an ellipse, or squared off towards the corners
-  const power = o.round ? 1 : 0.28;
-  const bow = (v: number) => Math.sign(v) * Math.abs(v) ** power;
-  const rim = Array.from({length: 48}, (_, i) => {
-    const a = (i / 48) * Math.PI * 2;
-    const rx = bow(Math.cos(a)) * (o.w / 2 + 0.4);
-    const ry = bow(Math.sin(a)) * (o.h / 2 + 0.4);
-    const px = x + rx * Math.cos(o.rot) - ry * Math.sin(o.rot);
-    const py = y + rx * Math.sin(o.rot) + ry * Math.cos(o.rot);
-    return new THREE.Vector3(px, py, fold(px, py) + LIFT);
-  });
+  // The patch's own edge, a touch larger, for pointing at it
+  const whole = edge.reduce((a, b) => (b.length > a.length ? b : a));
+  const step = Math.max(1, Math.floor(whole.length / 120));
+  const rim = turn(
+    whole.filter((_, k) => k % step === 0).map(([px, py]): Seg => [x + (px - x) * (1 + 0.5 / o.w), y + (py - y) * (1 + 0.5 / o.h), 0, 0]),
+    o.at,
+    o.rot,
+  ).map(([px, py]) => new THREE.Vector3(px, py, fold(px, py) + LIFT));
   w.patch = {pivot, shadow, tilt: o.rot < 0 ? -1 : 1, w: o.w, h: o.h, round: o.round, rim};
   return w;
 }

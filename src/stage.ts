@@ -107,8 +107,8 @@ export interface Stage {
   onStop(fn: (id: StopId | null) => void): void;
   /** Called as a label is scrolled past, with how far through it we are: about -1 to 1 */
   onRead(fn: (id: StopId, u: number) => void): void;
-  /** Called in the closing view with the outline of each patch on the screen, whenever they move */
-  onPatches(fn: (outlines: Map<StopId, string>) => void): void;
+  /** Called in the closing view with the outline of each patch, whenever they move, in a picture w by h */
+  onPatches(fn: (outlines: Map<StopId, string>, w: number, h: number) => void): void;
 }
 
 /**
@@ -261,7 +261,10 @@ export async function createStage(canvas: HTMLCanvasElement, calm: boolean): Pro
     last = performance.now();
     renderer.setAnimationLoop(tick);
   }
+  // Changing size wipes the picture, so it waits for the next frame, which draws at once. Otherwise the screen blinks black
+  let stale = true;
   function sharpen() {
+    stale = false;
     const ratio = ratios[pace];
     renderer.setPixelRatio(ratio);
     renderer.setSize(W, H, false);
@@ -271,7 +274,7 @@ export async function createStage(canvas: HTMLCanvasElement, calm: boolean): Pro
   function resize() {
     W = innerWidth;
     H = innerHeight;
-    sharpen();
+    stale = true;
     camera.aspect = W / H;
     camera.updateProjectionMatrix();
     const narrow = W < 800;
@@ -327,7 +330,7 @@ export async function createStage(canvas: HTMLCanvasElement, calm: boolean): Pro
   let stop: StopId | null | undefined;
   let readFn: (id: StopId, u: number) => void = () => {};
   let readTo = 9;
-  let patchesFn: (outlines: Map<StopId, string>) => void = () => {};
+  let patchesFn: (outlines: Map<StopId, string>, w: number, h: number) => void = () => {};
   let traced = '';
   const dot = new THREE.Vector3();
   function trace() {
@@ -342,7 +345,7 @@ export async function createStage(canvas: HTMLCanvasElement, calm: boolean): Pro
       outlines.set(id, points.join(' '));
     }
     const all = [...outlines.values()].join();
-    if (all !== traced) patchesFn(outlines);
+    if (all !== traced) patchesFn(outlines, W, H);
     traced = all;
   }
 
@@ -376,8 +379,9 @@ export async function createStage(canvas: HTMLCanvasElement, calm: boolean): Pro
       const same = ratios[want] === ratios[pace];
       pace = want;
       count = ms = 0;
-      if (!same) sharpen();
+      if (!same) stale = true;
     }
+    if (stale) sharpen();
     // The name is sewn in full detail; after that, anything on the move is drawn lighter
     lens.light = !calm && intro === 1 && (!!flight || pace === 'moving');
     lens.uniforms.uFade.value = calm ? 1 : smoothstep(intro, 0, 0.12);
@@ -536,7 +540,7 @@ export async function createStage(canvas: HTMLCanvasElement, calm: boolean): Pro
     if (ratios[pace] > 1) {
       ratios[pace] = Math.max(1, ratios[pace] * 0.8);
       count = ms = 0;
-      sharpen();
+      stale = true;
     } else shadowsEvery = 4;
   }
   renderer.setAnimationLoop(tick);
